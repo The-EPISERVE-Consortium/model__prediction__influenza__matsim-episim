@@ -54,6 +54,21 @@ there, at most 190 (up to 2026-05-17). The "forecast interval" is the spread ove
 | `keep_snapshots` | false | true writes every seed's snapshot files into this run's `snapshot/` output, for a later `resume` |
 | `fetch_external` | false | true fetches the school holidays and the weather at run time instead of using the baked files (see "Holidays and weather from their APIs" below) |
 | `resume_from` | `""` | with `resume`, the QID of a previous run whose snapshots the run downloads from DOIP itself (see "Resuming from a snapshot" below) |
+| `import_per_day` | 0 | above 0: a constant import of this many agents (25 % sample) on every simulated day instead of the import shaped by the notifications (see "Constant import" below) |
+| `import_shares` | `""` | with `import_per_day`: percent per strain, e.g. `H3N2_2022_23=81.6,BVic=18.4`; empty takes the split of the default import over the simulated period |
+
+### Constant import
+
+With `"import_per_day": N` the run replaces, after the generator, the import of `config.xml`
+([`src/constant_import.py`](src/constant_import.py)): every simulated day imports N agents of the 25 % sample, split by
+`import_shares` with fractions carried from day to day, and every strain not named gets none. The default import of the
+first season of Cologne is 2,970 agents in 238 days (about 12.5 a day), 81.6 % `H3N2_2022_23` and 18.4 % `BVic`, which
+is also the split an empty `import_shares` gives for `prediction_length` 33. Split and totals are in `run_info.json`
+(`constant_import`). Example, first season of Cologne, 5 agents a day:
+
+```json
+{"city": "cologne", "prediction_length": 33, "gamma": 1.0, "import_per_day": 5, "import_shares": "H3N2_2022_23=81.6,BVic=18.4"}
+```
 
 ### Dry run
 

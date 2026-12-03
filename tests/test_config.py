@@ -38,7 +38,7 @@ def test_card_defaults_mean_not_set(tmp_path):
 def test_full_config(tmp_path):
     raw = {"city": "berlin", "prediction_length": 33, "seeds": 3, "gamma": 0.85, "vaccination": False, "tasks": 2,
            "dry_run": True, "resume": True, "snapshot_at": 700, "keep_snapshots": True, "fetch_external": True,
-           "resume_from": "Q1794860351655"}
+           "resume_from": "Q1794860351655", "import_per_day": 2.5, "import_shares": "H3N2_2022_23=81.6,BVic=18.4"}
     assert run.read_config(config_file(tmp_path, raw)) == raw
 
 
@@ -113,7 +113,8 @@ def test_check_config_cli(tmp_path):
 def test_card_parameters_match_the_code():
     assert set(PARAMETERS) == set(run.DEFAULTS) | {"city"}
     assert CARD["episerve:parameters"]["required"] == ["city"]
-    unset = {"snapshot_at": 0, "resume_from": ""}  # the card cannot declare null (model-card v1); read_config maps these to None
+    # the card cannot declare null (model-card v1); read_config maps these to None
+    unset = {"snapshot_at": 0, "resume_from": "", "import_shares": ""}
     for name, default in run.DEFAULTS.items():
         assert PARAMETERS[name]["default"] == (unset[name] if default is None else default), name
 
@@ -124,6 +125,7 @@ def test_card_bounds_match_the_code():
     assert PARAMETERS["seeds"]["maximum"] == run.MAX_SEEDS == PARAMETERS["tasks"]["maximum"]
     assert PARAMETERS["gamma"]["minimum"] == run.GAMMA_GRID[0]
     assert PARAMETERS["gamma"]["maximum"] == run.GAMMA_GRID[-1]
+    assert PARAMETERS["import_per_day"]["maximum"] == run.MAX_IMPORT_PER_DAY
     assert CARD["episerve:task"]["parameterRoles"] == {"horizon": "prediction_length"}
 
 

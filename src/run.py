@@ -28,6 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import constant_import
 import external
 import outputs
 import prepare_inputs
@@ -49,7 +50,8 @@ GENERATORS = {
 
 DEFAULTS = {"prediction_length": MAX_WEEKS, "seeds": 2, "gamma": 0.5, "vaccination": True, "tasks": 1, "dry_run": False,
             "resume": False, "snapshot_at": None, "keep_snapshots": False, "fetch_external": False,
-            "resume_from": None}
+            "resume_from": None, "import_per_day": 0, "import_shares": None}
+MAX_IMPORT_PER_DAY = 1000
 
 
 class ConfigError(Exception):
@@ -108,6 +110,22 @@ def read_config(path: Path) -> dict:
             raise ConfigError(f"snapshot_at must be an integer from 1 to {MAX_WEEKS * 7 - 1}, got {snapshot_at!r}")
         if not config["resume"]:
             raise ConfigError("snapshot_at needs resume: true")
+
+    # constant import: 0 keeps the import of the generator, "" takes the split of that import
+    if config["import_shares"] == "":
+        config["import_shares"] = None
+    per_day = config["import_per_day"]
+    if isinstance(per_day, bool) or not isinstance(per_day, (int, float)) or not 0 <= per_day <= MAX_IMPORT_PER_DAY:
+        raise ConfigError(f"import_per_day must be a number from 0 to {MAX_IMPORT_PER_DAY}, got {per_day!r}")
+    if config["import_shares"] is not None:
+        if not isinstance(config["import_shares"], str):
+            raise ConfigError(f"import_shares must be a string such as 'H3N2_2022_23=81.6,BVic=18.4', got {config['import_shares']!r}")
+        if per_day == 0:
+            raise ConfigError("import_shares needs import_per_day > 0")
+        try:
+            constant_import.parse_shares(config["import_shares"])
+        except constant_import.ConstantImportError as e:
+            raise ConfigError(str(e)) from e
 
     resume_from = config["resume_from"]
     if resume_from is not None:
@@ -172,13 +190,19 @@ def main() -> int:
     generator, scenario_arg = GENERATORS[city.key]
     java(generator, scenario_arg, *([] if config["vaccination"] else ["--without-vaccination"]), cwd=run_dir)
     check_vaccination(scenario / "config.xml", config["vaccination"])
+    extra = {}
+    if config["import_per_day"] > 0:
+        shares = None if config["import_shares"] is None else constant_import.parse_shares(config["import_shares"])
+        extra["constant_import"] = constant_import.apply(scenario / "config.xml", float(config["import_per_day"]), shares,
+                                                         START, iterations)
+        log(f"constant import: {extra['constant_import']}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     if config["dry_run"]:
         # everything but the simulation: no events from the SVN, no network, seconds instead of hours
         log("dry_run: config generated, simulation skipped")
         copy_scenario(scenario, output_dir / "scenario")
-        write_run_info(output_dir, config, city, iterations, origin, started, {"dry_run": True})
+        write_run_info(output_dir, config, city, iterations, origin, started, {"dry_run": True, **extra})
         log(f"done, output in {output_dir}")
         return 0
 
@@ -207,7 +231,7 @@ def main() -> int:
 
     copy_viewer_package(batch / "output-vis-no-seeds", output_dir)
     copy_scenario(scenario, output_dir / "scenario")
-    write_run_info(output_dir, config, city, iterations, origin, started, summary)
+    write_run_info(output_dir, config, city, iterations, origin, started, {**summary, **extra})
     log(f"done, output in {output_dir}")
     return 0
 
@@ -290,7 +314,7 @@ if __name__ == "__main__":
         if len(sys.argv) > 1:
             raise ConfigError(f"unknown arguments {sys.argv[1:]}; usage: run.py [--check-config FILE]")
         sys.exit(main())
-    except (ConfigError, prepare_inputs.InputError, RuntimeError) as e:
+    except (ConfigError, prepare_inputs.InputError, constant_import.ConstantImportError, RuntimeError) as e:
         # the model-runner appends the first line starting with ERROR: to the failure message
         print(f"ERROR: {e}", file=sys.stderr, flush=True)
         sys.exit(1)
