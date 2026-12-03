@@ -216,3 +216,39 @@ def test_viewer_package_must_not_overwrite_model_outputs(tmp_path):
         run.copy_viewer_package(package, out)
     with pytest.raises(RuntimeError, match="no viewer package"):
         run.copy_viewer_package(tmp_path / "missing", out)
+
+
+def test_with_log_copies_stdout_stderr_and_the_traceback(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(run, "WORK", tmp_path)
+
+    def entry():
+        print("step")
+        print("ERROR: bad", file=run.sys.stderr)
+        return 3
+
+    assert run.with_log(entry) == 3
+
+    def crash():
+        raise KeyError("boom")
+
+    with pytest.raises(KeyError):
+        run.with_log(crash)
+
+    text = (tmp_path / "output" / run.LOG_FILE).read_text(encoding="utf-8")
+    assert "step\n" in text and "ERROR: bad\n" in text
+    assert "Traceback" in text and "KeyError: 'boom'" in text
+    assert "step" in capsys.readouterr().out  # still on the console
+
+
+def test_java_output_reaches_the_log(tmp_path, monkeypatch):
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "java").write_text("#!/bin/sh\necho java out\necho java err >&2\nexit 2\n", encoding="utf-8")
+    (fake / "java").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake}:{run.os.environ['PATH']}")
+    monkeypatch.setattr(run, "WORK", tmp_path)
+
+    assert run.with_log(lambda: run.guarded(lambda: run.java("Some.Class", cwd=tmp_path))) == 1
+    text = (tmp_path / "output" / run.LOG_FILE).read_text(encoding="utf-8")
+    assert "java out\n" in text and "java err\n" in text
+    assert "ERROR: Some.Class failed with exit code 2" in text

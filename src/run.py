@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import constant_import
@@ -52,6 +53,7 @@ DEFAULTS = {"prediction_length": MAX_WEEKS, "seeds": 2, "gamma": 0.5, "vaccinati
             "resume": False, "snapshot_at": None, "keep_snapshots": False, "fetch_external": False,
             "resume_from": None, "import_per_day": 0, "import_shares": None}
 MAX_IMPORT_PER_DAY = 1000
+LOG_FILE = "model.log"  # the whole log of the run in /work/output; the platform keeps only a cut run.log
 
 
 class ConfigError(Exception):
@@ -146,11 +148,50 @@ def check_vaccination(config_xml: Path, vaccination: bool) -> None:
 
 
 def java(*args: str, cwd: Path, env: dict | None = None) -> None:
+    """Runs a class of episim.jar; its stdout and stderr go line by line through sys.stdout, so they reach LOG_FILE."""
     command = ["java", "-cp", str(JAR), *args]
     log("$ " + " ".join(command))
-    result = subprocess.run(command, cwd=cwd, env={**os.environ, **(env or {})})
-    if result.returncode != 0:
-        raise RuntimeError(f"{args[0]} failed with exit code {result.returncode}")
+    with subprocess.Popen(command, cwd=cwd, env={**os.environ, **(env or {})}, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1) as process:
+        for line in process.stdout:
+            sys.stdout.write(line)
+        sys.stdout.flush()
+        returncode = process.wait()
+    if returncode != 0:
+        raise RuntimeError(f"{args[0]} failed with exit code {returncode}")
+
+
+class Tee:
+    """A text stream that writes to several streams, flushing each write (the log has to survive a killed pod)."""
+
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text: str) -> int:
+        for stream in self.streams:
+            stream.write(text)
+            stream.flush()
+        return len(text)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            stream.flush()
+
+
+def with_log(entry) -> int:
+    """Runs entry() with stdout and stderr copied into /work/output/LOG_FILE (appended), the error line included."""
+    output_dir = WORK / "output"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with open(output_dir / LOG_FILE, "a", encoding="utf-8") as file:
+        stdout, stderr = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = Tee(stdout, file), Tee(stderr, file)
+        try:
+            return entry()
+        except BaseException:
+            traceback.print_exc()  # while stderr still reaches the log; the interpreter then exits as before
+            raise
+        finally:
+            sys.stdout, sys.stderr = stdout, stderr
 
 
 def main() -> int:
@@ -307,14 +348,22 @@ def check_config(path: Path) -> int:
     return 0
 
 
-if __name__ == "__main__":
+def unknown_arguments(arguments: list[str]) -> int:
+    raise ConfigError(f"unknown arguments {arguments}; usage: run.py [--check-config FILE]")
+
+
+def guarded(entry) -> int:
     try:
-        if len(sys.argv) == 3 and sys.argv[1] == "--check-config":
-            sys.exit(check_config(Path(sys.argv[2])))
-        if len(sys.argv) > 1:
-            raise ConfigError(f"unknown arguments {sys.argv[1:]}; usage: run.py [--check-config FILE]")
-        sys.exit(main())
+        return entry()
     except (ConfigError, prepare_inputs.InputError, constant_import.ConstantImportError, RuntimeError) as e:
         # the model-runner appends the first line starting with ERROR: to the failure message
         print(f"ERROR: {e}", file=sys.stderr, flush=True)
-        sys.exit(1)
+        return 1
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-config":
+        sys.exit(guarded(lambda: check_config(Path(sys.argv[2]))))
+    if len(sys.argv) > 1:
+        sys.exit(guarded(lambda: unknown_arguments(sys.argv[1:])))
+    sys.exit(with_log(lambda: guarded(main)))

@@ -162,6 +162,7 @@ at most 2.0 deg C), precipitation on 22 to 29 % (at most 4.4 mm).
 | `simulation_weekly.parquet` | the same weekly values for every seed |
 | `infections_by_strain.parquet` | weekly new infections by transmission (without imports) by strain and seed, strains of the scenario only |
 | `incidence_by_age.parquet` | weekly incidence per 100,000 by age group and seed |
+| `model.log` | the whole log of the run: the steps of `run.py`, the output of the Java generator and of `RunInfluenzaGamma`, and the `ERROR:` line or traceback of a failure; the platform's own `run.log` is cut |
 | `run_info.json` | config, image build (including the matsim-episim commit), period and the origin of every input file |
 | `metadata.yaml`, `_info.txt`, `notes.md`, `summaries/`, `observed/` | the covid-sim viewer package (`output-vis-no-seeds` of the batch), unpacked at the root of the output so that episim-vis opens the run from EPISERVE; `graphStartDate` is added to `metadata.yaml` |
 | `scenario/` | config, policy, progression and the data files as they were run |
