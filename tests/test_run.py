@@ -252,3 +252,35 @@ def test_java_output_reaches_the_log(tmp_path, monkeypatch):
     text = (tmp_path / "output" / run.LOG_FILE).read_text(encoding="utf-8")
     assert "java out\n" in text and "java err\n" in text
     assert "ERROR: Some.Class failed with exit code 2" in text
+
+
+def viewer_files(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "_info.txt").write_text("RunScript;Config;RunId;Output;gamma\nna;na;0;na;1.0\n", encoding="utf-8")
+    (folder / "metadata.yaml").write_text(
+        "optionGroups:\n- day: -1\n  measures:\n  - measure: seed\n    title: Seed\n  - measure: gamma\n    title: Gamma\n"
+        "pathogen: influenza\n", encoding="utf-8")
+    (folder / "notes.md").write_text("# Influenza Köln run\n", encoding="utf-8")
+    return folder
+
+
+def test_annotate_viewer_with_constant_import(tmp_path):
+    out = viewer_files(tmp_path)
+    constant = {"per_day": 12.5, "shares_percent": {"H3N2_2022_23": 81.6, "BVic": 18.4}}
+    run.annotate_viewer(out, constant)
+    run.annotate_viewer(out, constant)  # idempotent
+
+    assert (out / "_info.txt").read_text(encoding="utf-8") == (
+        "RunScript;Config;RunId;Output;gamma;importPerDay;importShares\nna;na;0;na;1.0;12.5;H3N2_2022_23 81.6 / BVic 18.4\n")
+    metadata = (out / "metadata.yaml").read_text(encoding="utf-8")
+    assert ("  - measure: gamma\n    title: Gamma\n  - measure: importPerDay\n    title: Import per day (agents of the 25 % sample)\n"
+            "  - measure: importShares\n") in metadata
+    assert metadata.count("importPerDay") == 1 and metadata.endswith("pathogen: influenza\n")
+    assert "constant, `12.5` agents per day" in (out / "notes.md").read_text(encoding="utf-8")
+
+
+def test_annotate_viewer_with_default_import(tmp_path):
+    out = viewer_files(tmp_path)
+    run.annotate_viewer(out, None)
+    assert (out / "_info.txt").read_text(encoding="utf-8").splitlines()[1].endswith(";1.0;notifications;sentinel subtypes")
+    assert "weekly notifications" in (out / "notes.md").read_text(encoding="utf-8")

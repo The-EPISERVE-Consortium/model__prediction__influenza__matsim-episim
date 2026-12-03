@@ -64,7 +64,8 @@ With `"import_per_day": N` the run replaces, after the generator, the import of 
 `import_shares` with fractions carried from day to day, and every strain not named gets none. The default import of the
 first season of Cologne is 2,970 agents in 238 days (about 12.5 a day), 81.6 % `H3N2_2022_23` and 18.4 % `BVic`, which
 is also the split an empty `import_shares` gives for `prediction_length` 33. Split and totals are in `run_info.json`
-(`constant_import`). Example, first season of Cologne, 5 agents a day:
+(`constant_import`); the viewer shows the import under "Simulation Parameters" (columns `importPerDay` and
+`importShares` of `_info.txt`, measures of `metadata.yaml`, a line of `notes.md`; `notifications` for the default import). Example, first season of Cologne, 5 agents a day:
 
 ```json
 {"city": "cologne", "prediction_length": 33, "gamma": 1.0, "import_per_day": 5, "import_shares": "H3N2_2022_23=81.6,BVic=18.4"}

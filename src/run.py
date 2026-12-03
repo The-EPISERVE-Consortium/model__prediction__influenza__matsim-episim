@@ -271,6 +271,7 @@ def main() -> int:
         log(f"kept {kept} snapshot(s) in {output_dir / 'snapshot'} for a later resume")
 
     copy_viewer_package(batch / "output-vis-no-seeds", output_dir)
+    annotate_viewer(output_dir, extra.get("constant_import"))
     copy_scenario(scenario, output_dir / "scenario")
     write_run_info(output_dir, config, city, iterations, origin, started, {**summary, **extra})
     log(f"done, output in {output_dir}")
@@ -317,6 +318,47 @@ def copy_viewer_package(package: Path, output_dir: Path) -> None:
         start = re.search(r"^defaultStartDate:\s*(\S+)", text, re.MULTILINE)
         if start:
             metadata.write_text(text.rstrip("\n") + f"\ngraphStartDate: {start.group(1)}\n", encoding="utf-8")
+
+
+def import_values(constant: dict | None) -> dict[str, str]:
+    """The import of the run as the viewer shows it: per day and split, or the notification-driven default.
+
+    No commas (the viewer guesses the delimiter of _info.txt) and no trailing % (the viewer reads that as a share)."""
+    if constant is None:
+        return {"importPerDay": "notifications", "importShares": "sentinel subtypes"}
+    shares = " / ".join(f"{strain} {share:g}" for strain, share in constant["shares_percent"].items())
+    return {"importPerDay": f"{constant['per_day']:g}", "importShares": shares}
+
+
+def annotate_viewer(output_dir: Path, constant: dict | None) -> None:
+    """Adds the import to the viewer package: columns of _info.txt, measures of metadata.yaml (shown under "Simulation
+    Parameters" since they have one value) and a line of notes.md."""
+    values = import_values(constant)
+
+    info = output_dir / "_info.txt"
+    lines = info.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split(";")
+    if not set(values) & set(header):
+        rows = [";".join(header + list(values))]
+        rows += [line + ";" + ";".join(values.values()) for line in lines[1:] if line.strip()]
+        info.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    metadata = output_dir / "metadata.yaml"
+    text = metadata.read_text(encoding="utf-8")
+    gamma = re.search(r"^( *)- measure: gamma\n(?:\1  .*\n)*", text, re.MULTILINE)
+    if gamma and "measure: importPerDay" not in text:
+        indent = gamma.group(1)
+        added = (f"{indent}- measure: importPerDay\n{indent}  title: Import per day (agents of the 25 % sample)\n"
+                 f"{indent}- measure: importShares\n{indent}  title: Import split (percent)\n")
+        metadata.write_text(text[:gamma.end()] + added + text[gamma.end():], encoding="utf-8")
+    elif not gamma:
+        log("metadata.yaml has no gamma measure; the import is in _info.txt and notes.md only")
+
+    notes = output_dir / "notes.md"
+    if notes.is_file():
+        line = (f"- Import: constant, `{values['importPerDay']}` agents per day (25 % sample), split `{values['importShares']}`"
+                if constant else "- Import: the weekly notifications, split by the sentinel subtypes")
+        notes.write_text(notes.read_text(encoding="utf-8").rstrip("\n") + "\n" + line + "\n", encoding="utf-8")
 
 
 def copy_scenario(scenario: Path, target: Path) -> None:
