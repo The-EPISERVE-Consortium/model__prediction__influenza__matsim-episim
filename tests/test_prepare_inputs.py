@@ -154,19 +154,81 @@ def test_write_sari_errors(tmp_path):
         pi.write_sari(pd.concat([sari(), sari()]), tmp_path / "x.tsv", "test")
 
 
+def ifsg_by_age(weeks: list[str]) -> pd.DataFrame:
+    rows = []
+    for i, w in enumerate(weeks):
+        for j, group in enumerate(["00-14", "15-59", "60+"]):
+            # the RKI file has no row for a week without cases: leave out 60+ in the second week
+            if i == 1 and group == "60+":
+                continue
+            rows.append({"Meldewoche": w, "Region_Id": 5, "Altersgruppe": group, "Inzidenz": i + j / 10})
+    rows += [{"Meldewoche": weeks[0], "Region_Id": 5, "Altersgruppe": "Unbekannt", "Inzidenz": None},
+             {"Meldewoche": weeks[0], "Region_Id": 11, "Altersgruppe": "00-14", "Inzidenz": 999.0}]
+    return pd.DataFrame(rows)
+
+
+def test_write_ifsg_by_age(tmp_path):
+    weeks = pi.iso_weeks(pi.FIRST_WEEK, pi.LAST_WEEK)
+    target = tmp_path / COLOGNE.ifsg_age_file
+    pi.write_ifsg_by_age(ifsg_by_age(weeks), COLOGNE, target, "test")
+    rows = data_rows(target)
+    assert rows[0] == "week\t0-14\t15-59\t60+"
+    assert rows[1] == f"{weeks[0]}\t0.00\t0.10\t0.20"
+    assert rows[2] == f"{weeks[1]}\t1.00\t1.10\t0.00"
+    assert len(rows) == len(weeks) + 1
+
+
+def test_write_ifsg_by_age_errors(tmp_path):
+    weeks = pi.iso_weeks(pi.FIRST_WEEK, pi.LAST_WEEK)
+    df = ifsg_by_age(weeks)
+    df.loc[df.Altersgruppe == "15-59", "Inzidenz"] = None
+    with pytest.raises(pi.InputError, match="empty Inzidenz"):
+        pi.write_ifsg_by_age(df, COLOGNE, tmp_path / "x.tsv", "test")
+    with pytest.raises(pi.InputError, match="column Inzidenz missing"):
+        pi.write_ifsg_by_age(ifsg_by_age(weeks).drop(columns="Inzidenz"), COLOGNE, tmp_path / "x.tsv", "test")
+
+
+def sari_gesamt(weeks: list[str]) -> pd.DataFrame:
+    return pd.DataFrame([{"Saison": "x", "Kalenderwoche": w, "Altersgruppe": g, "SARI": "Gesamt",
+                          "Hospitalisierungsinzidenz": 10.0 * (i + 1)}
+                         for i, w in enumerate(weeks) for g in pi.SARI_GROUPS])
+
+
+def test_write_sari_by_age(tmp_path):
+    weeks = pi.iso_weeks(pi.FIRST_WEEK, pi.LAST_WEEK)
+    target = tmp_path / pi.SARI_AGE_TARGET
+    # the influenza rows (00+ only) must be ignored
+    pi.write_sari_by_age(pd.concat([sari(), sari_gesamt(weeks)]), target, "test")
+    rows = data_rows(target)
+    assert rows[0] == "week\t0-4\t5-14\t15-34\t35-59\t60-79\t80+"
+    # SARI Gesamt times the share of influenza of the age: 22.5 / 15.7 / 11.4 %
+    assert rows[1] == f"{weeks[0]}\t2.25\t2.25\t1.57\t1.57\t1.14\t1.14"
+    assert rows[2] == f"{weeks[1]}\t4.50\t4.50\t3.14\t3.14\t2.28\t2.28"
+    assert len(rows) == len(weeks) + 1
+
+
+def test_write_sari_by_age_missing_weeks(tmp_path):
+    weeks = pi.iso_weeks(pi.FIRST_WEEK, pi.LAST_WEEK)
+    with pytest.raises(pi.InputError, match="lacks weeks"):
+        pi.write_sari_by_age(sari_gesamt(weeks[1:]), tmp_path / "x.tsv", "test")
+
+
 def test_prepare_uses_inputs_when_present(tmp_path):
     inputs, scenario = tmp_path / "input", scenario_with_ages(tmp_path / "scenario")
     inputs.mkdir()
     origin = pi.prepare(inputs, scenario, COLOGNE)
     assert set(origin.values()) == {"baked into the image"}
 
-    ifsg().to_parquet(inputs / pi.IFSG_FILE)
+    weeks = pi.iso_weeks(pi.FIRST_WEEK, pi.LAST_WEEK)
+    pd.concat([ifsg(), ifsg_by_age(weeks)]).to_parquet(inputs / pi.IFSG_FILE)
     kvis(["2022/23"]).to_parquet(inputs / pi.KVIS_FILE)
-    sari().to_parquet(inputs / pi.SARI_FILE)
+    pd.concat([sari(), sari_gesamt(weeks)]).to_parquet(inputs / pi.SARI_FILE)
     origin = pi.prepare(inputs, scenario, COLOGNE)
     assert origin == {COLOGNE.ifsg_file: f"/work/input/{pi.IFSG_FILE}",
+                      COLOGNE.ifsg_age_file: f"/work/input/{pi.IFSG_FILE}",
                       "influenza-sentinel-weekly.csv": "baked into the image",
                       "vaccination-coverage-2022-26.tsv": f"/work/input/{pi.KVIS_FILE}",
-                      pi.SARI_TARGET: f"/work/input/{pi.SARI_FILE}"}
-    assert (scenario / pi.SARI_TARGET).is_file()
-    assert (scenario / COLOGNE.ifsg_file).is_file()
+                      pi.SARI_TARGET: f"/work/input/{pi.SARI_FILE}",
+                      pi.SARI_AGE_TARGET: f"/work/input/{pi.SARI_FILE}"}
+    for name in (pi.SARI_TARGET, pi.SARI_AGE_TARGET, COLOGNE.ifsg_file, COLOGNE.ifsg_age_file):
+        assert (scenario / name).is_file()

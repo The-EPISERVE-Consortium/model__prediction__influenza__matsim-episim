@@ -2,4 +2,4 @@
 # The image clones exactly this commit; to update the model, push the change to matsim-episim and put its SHA here.
 # The commit must contain the --without-vaccination flag of GenerateInfluenzaConfig (Cologne and Berlin).
 repo=https://github.com/matsim-org/matsim-episim.git
-ref=cb0b8bb841da6dcceba31eacb383bdcb42166cf0
+ref=d4935aa8679a303b445234f675a3befa58c7989b

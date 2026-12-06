@@ -4,10 +4,15 @@ Each input is optional; a missing one leaves the file that is baked into the ima
 Scenarios/Cologne-multiseason/build-reference-data.py and build-vaccination-data.py of matsim-episim, reading the parquet files of the
 EPISERVE platform instead of the raw files:
 
-  IfSG_Influenzafaelle.parquet        Q8399965930733  laboratory-confirmed notifications -> <region>-ifsg-influenza-2022-26.tsv
+  IfSG_Influenzafaelle.parquet        Q8399965930733  laboratory-confirmed notifications -> <region>-ifsg-influenza-2022-26.tsv,
+                                                                                         <region>-ifsg-influenza-by-age-2022-26.tsv
   VIW_FNT.parquet                     Q4242040001970  WHO FluNet sentinel, Germany       -> influenza-sentinel-weekly.csv
   KVIS_Impfquoten_Erwachsene.parquet  Q0602352424740  RKI KV-Impfsurveillance            -> vaccination-coverage-2022-26.tsv
-  SARI-Hospitalisierungsinzidenz.parquet  Q0522578154235  RKI ICOSARI, Germany           -> germany-icosari-influenza-sari-2022-26.tsv
+  SARI-Hospitalisierungsinzidenz.parquet  Q0522578154235  RKI ICOSARI, Germany           -> germany-icosari-influenza-sari-2022-26.tsv,
+                                                                                 germany-icosari-influenza-sari-by-age-2022-26.tsv
+
+The by-age files are observed series of the viewer only (plots symByAge and hospByAge); their columns are named as the age
+groups of the model output, which is how the viewer pairs them.
 """
 from __future__ import annotations
 
@@ -22,6 +27,14 @@ FLUNET_FILE = "VIW_FNT.parquet"
 KVIS_FILE = "KVIS_Impfquoten_Erwachsene.parquet"
 SARI_FILE = "SARI-Hospitalisierungsinzidenz.parquet"
 SARI_TARGET = "germany-icosari-influenza-sari-2022-26.tsv"
+SARI_AGE_TARGET = "germany-icosari-influenza-sari-by-age-2022-26.tsv"
+
+# Altersgruppe of the RKI -> column of the model output
+IFSG_GROUPS = {"00-14": "0-14", "15-59": "15-59", "60+": "60+"}
+SARI_GROUPS = {"0-4": "0-4", "5-14": "5-14", "15-34": "15-34", "35-59": "35-59", "60-79": "60-79", "80+": "80+"}
+# Share of influenza among the SARI cases by age, season 2024/25, Supplementary Table 2 of doi:10.1007/s40121-026-01384-7
+# (0-17 years 22.5 %, 18-59 years 15.7 %, 60+ years 11.4 %): the RKI gives SARI by age group only for all causes.
+INFLUENZA_SHARE = {"0-4": 0.225, "5-14": 0.225, "15-34": 0.157, "35-59": 0.157, "60-79": 0.114, "80+": 0.114}
 
 # the horizon of the scenarios plus one week on each side for the smoothing of the import
 FIRST_WEEK, LAST_WEEK = "2022-W38", "2026-W21"
@@ -42,6 +55,7 @@ class City:
     folder: str         # scenario folder below Scenarios/
     district: str       # district attribute of the population, column district of infections.txt
     ifsg_file: str
+    ifsg_age_file: str
     ifsg_region_id: int
     ifsg_region: str
     kvis_key: int       # Regionalschluessel_Kreis
@@ -49,9 +63,11 @@ class City:
 
 
 CITIES = {
-    "cologne": City("cologne", "Cologne-multiseason", "Köln", "nrw-ifsg-influenza-2022-26.tsv", 5, "Nordrhein-Westfalen",
+    "cologne": City("cologne", "Cologne-multiseason", "Köln", "nrw-ifsg-influenza-2022-26.tsv",
+                    "nrw-ifsg-influenza-by-age-2022-26.tsv", 5, "Nordrhein-Westfalen",
                     5315, "SK Köln"),
-    "berlin": City("berlin", "Berlin-multiseason", "Berlin", "berlin-ifsg-influenza-2022-26.tsv", 11, "Berlin",
+    "berlin": City("berlin", "Berlin-multiseason", "Berlin", "berlin-ifsg-influenza-2022-26.tsv",
+                   "berlin-ifsg-influenza-by-age-2022-26.tsv", 11, "Berlin",
                    11000, "SK Berlin"),
 }
 
@@ -94,6 +110,72 @@ def write_ifsg(df: pd.DataFrame, city: City, target: Path, source: str) -> None:
                   "week\tcases\n")
         for w in weeks:
             out.write(f"{w}\t{int(series[w])}\n")
+
+
+def by_age(rows: pd.DataFrame, week: str, value: str, groups: dict[str, str], what: str,
+           absent: float | None = None) -> pd.DataFrame:
+    """One row per week of the horizon, one column per age group (named as in the model output).
+
+    A week without a row gets `absent`; with absent None it is an error, as is an empty value."""
+    rows = rows[rows.Altersgruppe.isin(groups)]
+    if rows[value].isna().any():
+        raise InputError(f"{what}: empty {value} in the weeks {sorted(rows[rows[value].isna()][week])}")
+    if rows.duplicated([week, "Altersgruppe"]).any():
+        raise InputError(f"{what}: more than one row per week and age group")
+    weeks = iso_weeks(FIRST_WEEK, LAST_WEEK)
+    table = rows.pivot(index=week, columns="Altersgruppe", values=value).reindex(index=weeks, columns=list(groups))
+    if absent is not None:
+        table = table.fillna(absent)
+    missing = [g for g in groups if table[g].isna().any()]
+    if missing:
+        raise InputError(f"{what}: Altersgruppe {', '.join(missing)} lacks weeks of {FIRST_WEEK} to {LAST_WEEK}")
+    return table.rename(columns=groups)
+
+
+def write_ifsg_by_age(df: pd.DataFrame, city: City, target: Path, source: str) -> None:
+    """Notification incidence of the RKI by age group: observed series of the plot symByAge."""
+    for column in ("Meldewoche", "Region_Id", "Altersgruppe", "Inzidenz"):
+        if column not in df.columns:
+            raise InputError(f"{IFSG_FILE}: column {column} missing")
+    # the RKI file has no row for a week without cases in an age group
+    table = by_age(df[df.Region_Id == city.ifsg_region_id], "Meldewoche", "Inzidenz", IFSG_GROUPS,
+                   f"{IFSG_FILE}, Region_Id {city.ifsg_region_id}", absent=0.0)
+    with open(target, "w", encoding="utf-8") as out:
+        out.write(f"# Weekly laboratory-confirmed influenza notifications (IfSG) per 100,000, {city.ifsg_region} (Region_Id "
+                  f"{city.ifsg_region_id:02d}), by age group.\n"
+                  f"# Source: {source}, file {IFSG_FILE}, from Robert Koch-Institut, \"Laborbestätigte Influenzafälle in "
+                  f"Deutschland\", CC BY 4.0.\n"
+                  "# week = ISO reporting week (Meldewoche); values = Inzidenz of the RKI for Altersgruppe 00-14, 15-59, 60+\n"
+                  "#   (cases of unknown age are left out). A week without a row in the RKI file (no cases) is 0.\n"
+                  "# Observed series only, not an input of the simulation.\n"
+                  "# Built by src/prepare_inputs.py (model__prediction__influenza__matsim-episim) from the input of the EPISERVE run.\n"
+                  "week\t" + "\t".join(table.columns) + "\n")
+        for w, row in table.iterrows():
+            out.write(w + "".join(f"\t{v:.2f}" for v in row) + "\n")
+
+
+def write_sari_by_age(df: pd.DataFrame, target: Path, source: str) -> None:
+    """Influenza SARI incidence by age group, estimated from SARI Gesamt (plot hospByAge); not an input of the simulation."""
+    for column in ("Kalenderwoche", "Altersgruppe", "SARI", "Hospitalisierungsinzidenz"):
+        if column not in df.columns:
+            raise InputError(f"{SARI_FILE}: column {column} missing")
+    table = by_age(df[df.SARI == "Gesamt"], "Kalenderwoche", "Hospitalisierungsinzidenz", SARI_GROUPS,
+                   f"{SARI_FILE}, SARI Gesamt")
+    for group, label in SARI_GROUPS.items():
+        table[label] = table[label] * INFLUENZA_SHARE[group]
+    with open(target, "w", encoding="utf-8") as out:
+        out.write("# ESTIMATED weekly influenza SARI hospitalisation incidence per 100,000, Germany, by age group, ICOSARI hospital sentinel.\n"
+                  f"# Source: {source}, file {SARI_FILE}, from Robert Koch-Institut, \"SARI-Hospitalisierungsinzidenz\", CC BY 4.0.\n"
+                  "# The RKI gives SARI by age group only for all causes (SARI Gesamt, ICD-10 J09-J22 main diagnosis), influenza SARI\n"
+                  "#   only for all ages. value = Hospitalisierungsinzidenz of SARI Gesamt of the age group times the share of influenza\n"
+                  "#   among the SARI cases of the age (Supplementary Table 2 of doi:10.1007/s40121-026-01384-7, season 2024/25):\n"
+                  "#   0-4 and 5-14: 22.5 % (0-17 years); 15-34 and 35-59: 15.7 % (18-59 years); 60-79 and 80+: 11.4 % (60+ years).\n"
+                  "#   The share of one season is applied to every week, so the estimate is too high outside the influenza waves.\n"
+                  "# week = ISO week of hospital admission (Kalenderwoche). National, not the city; recent weeks are still revised.\n"
+                  "# Built by src/prepare_inputs.py (model__prediction__influenza__matsim-episim) from the input of the EPISERVE run.\n"
+                  "week\t" + "\t".join(table.columns) + "\n")
+        for w, row in table.iterrows():
+            out.write(w + "".join(f"\t{v:.2f}" for v in row) + "\n")
 
 
 def write_sari(df: pd.DataFrame, target: Path, source: str) -> None:
@@ -232,10 +314,12 @@ def prepare(input_dir: Path, scenario: Path, city: City) -> dict[str, str]:
 
     path = input_dir / IFSG_FILE
     if path.is_file():
-        write_ifsg(pd.read_parquet(path), city, scenario / city.ifsg_file, source)
-        origin[city.ifsg_file] = f"/work/input/{IFSG_FILE}"
+        df = pd.read_parquet(path)
+        write_ifsg(df, city, scenario / city.ifsg_file, source)
+        write_ifsg_by_age(df, city, scenario / city.ifsg_age_file, source)
+        origin[city.ifsg_file] = origin[city.ifsg_age_file] = f"/work/input/{IFSG_FILE}"
     else:
-        origin[city.ifsg_file] = "baked into the image"
+        origin[city.ifsg_file] = origin[city.ifsg_age_file] = "baked into the image"
 
     path = input_dir / FLUNET_FILE
     if path.is_file():
@@ -253,8 +337,10 @@ def prepare(input_dir: Path, scenario: Path, city: City) -> dict[str, str]:
 
     path = input_dir / SARI_FILE
     if path.is_file():
-        write_sari(pd.read_parquet(path), scenario / SARI_TARGET, source)
-        origin[SARI_TARGET] = f"/work/input/{SARI_FILE}"
+        df = pd.read_parquet(path)
+        write_sari(df, scenario / SARI_TARGET, source)
+        write_sari_by_age(df, scenario / SARI_AGE_TARGET, source)
+        origin[SARI_TARGET] = origin[SARI_AGE_TARGET] = f"/work/input/{SARI_FILE}"
     else:
-        origin[SARI_TARGET] = "baked into the image"
+        origin[SARI_TARGET] = origin[SARI_AGE_TARGET] = "baked into the image"
     return origin
