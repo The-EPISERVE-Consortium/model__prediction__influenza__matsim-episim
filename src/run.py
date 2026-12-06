@@ -326,7 +326,15 @@ def import_values(constant: dict | None) -> dict[str, str]:
     No commas (the viewer guesses the delimiter of _info.txt) and no trailing % (the viewer reads that as a share)."""
     if constant is None:
         return {"importPerDay": "notifications", "importShares": "sentinel subtypes"}
-    shares = " / ".join(f"{strain} {share:g}" for strain, share in constant["shares_percent"].items())
+    def split(shares: dict) -> str:
+        return " / ".join(f"{strain} {share:g}" for strain, share in shares.items())
+
+    percent = constant["shares_percent"]
+    if constant.get("by_season"):
+        # per season, only inside the season windows: "2022/23: H3N2_2022_23 81.6 / BVic 18.4 | 2023/24: ..."
+        shares = " | ".join(f"{season}: {split(s)}" for season, s in percent.items())
+    else:
+        shares = split(percent)
     return {"importPerDay": f"{constant['per_day']:g}", "importShares": shares}
 
 

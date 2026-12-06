@@ -61,9 +61,12 @@ there, at most 190 (up to 2026-05-17). The "forecast interval" is the spread ove
 
 With `"import_per_day": N` the run replaces, after the generator, the import of `config.xml`
 ([`src/constant_import.py`](src/constant_import.py)): every simulated day imports N agents of the 25 % sample, split by
-`import_shares` with fractions carried from day to day, and every strain not named gets none. The default import of the
-first season of Cologne is 2,970 agents in 238 days (about 12.5 a day), 81.6 % `H3N2_2022_23` and 18.4 % `BVic`, which
-is also the split an empty `import_shares` gives for `prediction_length` 33. Split and totals are in `run_info.json`
+`import_shares` with fractions carried from day to day, and every strain not named gets none. Without `import_shares` the
+import follows the seasons: N agents on every day of a season window (Monday of KW39 to Sunday of KW20, the windows of
+the generated import), split as the generated import of that season, and none in the summers between, so a multi-season
+run imports each strain only in its season (`shares_percent` of `run_info.json` then lists the split per season). The
+default import of the first season of Cologne is 2,970 agents in 238 days (about 12.5 a day), 81.6 % `H3N2_2022_23` and
+18.4 % `BVic`, which is also the split an empty `import_shares` gives for that season. Split and totals are in `run_info.json`
 (`constant_import`); the viewer shows the import under "Simulation Parameters" (columns `importPerDay` and
 `importShares` of `_info.txt`, measures of `metadata.yaml`, a line of `notes.md`; `notifications` for the default import). Example, first season of Cologne, 5 agents a day:
 

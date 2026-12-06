@@ -41,8 +41,31 @@ def test_constant_split_with_carried_fractions(tmp_path):
 
 def test_default_split_is_that_of_the_generated_import(tmp_path):
     info = constant_import.apply(generated(tmp_path), 10, None, START, 10)
-    assert info["shares_percent"] == {"BVic": 20.0, "H3N2_2022_23": 80.0}
+    assert info["by_season"] and info["shares_percent"] == {"2022/23": {"BVic": 20.0, "H3N2_2022_23": 80.0}}
     assert info["agents"]["H3N2_2022_23"] == 80 and info["agents"]["BVic"] == 20
+
+
+def test_default_split_follows_the_seasons(tmp_path):
+    """Two seasons with different strains: each imported only in its window, none in the summer between."""
+    s1 = [datetime.date(2023, 5, 15) + datetime.timedelta(days=i) for i in range(7)]   # 15.05. to 21.05.2023: end of 2022/23
+    s2 = [datetime.date(2023, 9, 25) + datetime.timedelta(days=i) for i in range(7)]   # first week of 2023/24
+    path = config_xml(tmp_path, {"SARS_CoV_2": {str(START): 0},
+                                 "H3N2_2022_23": {**{str(d): 3 for d in s1}, **{str(d): 0 for d in s2}},
+                                 "BVic": {**{str(d): 1 for d in s1}, **{str(d): 1 for d in s2}},
+                                 "H1N1pdm09_2023_24": {**{str(d): 0 for d in s1}, **{str(d): 1 for d in s2}}})
+    first = datetime.date(2023, 5, 15)
+    days = (s2[-1] - first).days + 1
+    info = constant_import.apply(path, 4, None, first, days)
+    assert info["shares_percent"] == {"2022/23": {"H3N2_2022_23": 75.0, "BVic": 25.0},
+                                      "2023/24": {"BVic": 50.0, "H1N1pdm09_2023_24": 50.0}}
+    maps = constant_import.read_maps(constant_import.PARAM.search(path.read_text()).group(2))
+    all_days = [first + datetime.timedelta(days=i) for i in range(days)]
+    summer = [d for d in all_days if constant_import.season_of(d) is None]
+    assert summer and all(maps[s].get(d, 0) == 0 for s in maps for d in summer)
+    # 7 days of 2022/23: 21 H3N2, 7 BVic; 7 days of 2023/24: 14 BVic, 14 H1N1
+    assert info["agents"] == {"H3N2_2022_23": 21, "BVic": 21, "H1N1pdm09_2023_24": 14}
+    assert all(n == 0 for d, n in maps["H3N2_2022_23"].items() if d >= s2[0])
+    assert all(n == 0 for d, n in maps["H1N1pdm09_2023_24"].items() if d <= s1[-1])
 
 
 def test_days_beyond_the_generated_map_get_entries(tmp_path):
