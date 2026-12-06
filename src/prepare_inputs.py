@@ -164,7 +164,8 @@ def write_sari_by_age(df: pd.DataFrame, target: Path, source: str) -> None:
     for group, label in SARI_GROUPS.items():
         table[label] = table[label] * INFLUENZA_SHARE[group]
     with open(target, "w", encoding="utf-8") as out:
-        out.write("# ESTIMATED weekly influenza SARI hospitalisation incidence per 100,000, Germany, by age group, ICOSARI hospital sentinel.\n"
+        out.write("# ESTIMATED weekly influenza SARI hospitalisation incidence per 100,000, Germany, by age group,\n"
+                  "#   ICOSARI hospital sentinel.\n"
                   f"# Source: {source}, file {SARI_FILE}, from Robert Koch-Institut, \"SARI-Hospitalisierungsinzidenz\", CC BY 4.0.\n"
                   "# The RKI gives SARI by age group only for all causes (SARI Gesamt, ICD-10 J09-J22 main diagnosis), influenza SARI\n"
                   "#   only for all ages. value = Hospitalisierungsinzidenz of SARI Gesamt of the age group times the share of influenza\n"
