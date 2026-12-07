@@ -11,7 +11,7 @@ EPISERVE platform instead of the raw files:
   SARI-Hospitalisierungsinzidenz.parquet  Q0522578154235  RKI ICOSARI, Germany           -> germany-icosari-influenza-sari-2022-26.tsv,
                                                                                  germany-icosari-influenza-sari-by-age-2022-26.tsv
 
-The by-age files are observed series of the viewer only (plots symByAge and hospByAge); their columns are named as the age
+The by-age files are observed series of the viewer only (plots infByAge, symByAge and hospByAge); their columns are named as the age
 groups of the model output, which is how the viewer pairs them.
 """
 from __future__ import annotations
@@ -133,7 +133,7 @@ def by_age(rows: pd.DataFrame, week: str, value: str, groups: dict[str, str], wh
 
 
 def write_ifsg_by_age(df: pd.DataFrame, city: City, target: Path, source: str) -> None:
-    """Notification incidence of the RKI by age group: observed series of the plot symByAge."""
+    """Notification incidence of the RKI by age group: observed series of the plots infByAge and symByAge."""
     for column in ("Meldewoche", "Region_Id", "Altersgruppe", "Inzidenz"):
         if column not in df.columns:
             raise InputError(f"{IFSG_FILE}: column {column} missing")

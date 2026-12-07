@@ -338,6 +338,25 @@ def import_values(constant: dict | None) -> dict[str, str]:
     return {"importPerDay": f"{constant['per_day']:g}", "importShares": shares}
 
 
+def _measure_item(text: str, measure: str) -> tuple[str, int] | None:
+    """Indent and end offset of the list item of metadata.yaml with "measure: <measure>" among its own keys, whatever
+    their order (the generator writes "- title: ..." first)."""
+    lines = text.splitlines(keepends=True)
+    offset = 0
+    for i, line in enumerate(lines):
+        item = re.match(r"( *)- ", line)
+        if item:
+            indent = item.group(1)
+            end = i + 1
+            while end < len(lines) and lines[end].startswith(indent + "  "):
+                end += 1
+            own = [line.rstrip("\n")] + [x.rstrip("\n") for x in lines[i + 1:end]]
+            if f"{indent}- measure: {measure}" in own or f"{indent}  measure: {measure}" in own:
+                return indent, offset + sum(len(x) for x in lines[i:end])
+        offset += len(line)
+    return None
+
+
 def annotate_viewer(output_dir: Path, constant: dict | None) -> None:
     """Adds the import to the viewer package: columns of _info.txt, measures of metadata.yaml (shown under "Simulation
     Parameters" since they have one value) and a line of notes.md."""
@@ -353,12 +372,12 @@ def annotate_viewer(output_dir: Path, constant: dict | None) -> None:
 
     metadata = output_dir / "metadata.yaml"
     text = metadata.read_text(encoding="utf-8")
-    gamma = re.search(r"^( *)- measure: gamma\n(?:\1  .*\n)*", text, re.MULTILINE)
+    gamma = _measure_item(text, "gamma")
     if gamma and "measure: importPerDay" not in text:
-        indent = gamma.group(1)
+        indent, end = gamma
         added = (f"{indent}- measure: importPerDay\n{indent}  title: Import per day (agents of the 25 % sample)\n"
                  f"{indent}- measure: importShares\n{indent}  title: Import split (percent)\n")
-        metadata.write_text(text[:gamma.end()] + added + text[gamma.end():], encoding="utf-8")
+        metadata.write_text(text[:end] + added + text[end:], encoding="utf-8")
     elif not gamma:
         log("metadata.yaml has no gamma measure; the import is in _info.txt and notes.md only")
 

@@ -279,6 +279,18 @@ def test_annotate_viewer_with_constant_import(tmp_path):
     assert "constant, `12.5` agents per day" in (out / "notes.md").read_text(encoding="utf-8")
 
 
+def test_annotate_viewer_with_title_first(tmp_path):
+    # the order the generator writes: "- title: ..." first, "measure: ..." second
+    out = viewer_files(tmp_path)
+    (out / "metadata.yaml").write_text(
+        "optionGroups:\n- day: -1\n  heading: \"\"\n  measures:\n  - title: Seed\n    measure: seed\n  - title: Gamma\n"
+        "    measure: gamma\npathogen: influenza\n", encoding="utf-8")
+    run.annotate_viewer(out, {"per_day": 12.5, "shares_percent": {"BVic": 100.0}})
+    assert ("  - title: Gamma\n    measure: gamma\n  - measure: importPerDay\n    title: Import per day (agents of the 25 % sample)\n"
+            "  - measure: importShares\n    title: Import split (percent)\npathogen: influenza\n") in (out / "metadata.yaml").read_text(
+        encoding="utf-8")
+
+
 def test_import_values_by_season():
     constant = {"per_day": 12.5, "by_season": True,
                 "shares_percent": {"2022/23": {"H3N2_2022_23": 81.6, "BVic": 18.4}, "2025/26": {"H3N2K_2025_26": 100.0}}}
