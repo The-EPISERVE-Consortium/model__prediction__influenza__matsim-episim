@@ -123,8 +123,8 @@ def test_card_bounds_match_the_code():
     assert PARAMETERS["city"]["enum"] == sorted(prepare_inputs.CITIES, reverse=True)
     assert PARAMETERS["prediction_length"]["maximum"] == run.MAX_WEEKS == CARD["episerve:task"]["maxHorizon"]
     assert PARAMETERS["seeds"]["maximum"] == run.MAX_SEEDS == PARAMETERS["tasks"]["maximum"]
-    assert PARAMETERS["gamma"]["minimum"] == run.GAMMA_GRID[0]
-    assert PARAMETERS["gamma"]["maximum"] == run.GAMMA_GRID[-1]
+    # an enum, not multipleOf 0.05: the API checks multipleOf in floating point and refuses e.g. 0.7 (0.7 / 0.05 = 13.999...)
+    assert PARAMETERS["gamma"]["enum"] == run.GAMMA_GRID and "multipleOf" not in PARAMETERS["gamma"]
     assert PARAMETERS["import_per_day"]["maximum"] == run.MAX_IMPORT_PER_DAY
     assert CARD["episerve:task"]["parameterRoles"] == {"horizon": "prediction_length"}
 

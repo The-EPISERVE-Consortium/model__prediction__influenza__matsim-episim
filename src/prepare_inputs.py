@@ -33,8 +33,11 @@ SARI_AGE_TARGET = "germany-icosari-influenza-sari-by-age-2022-26.tsv"
 IFSG_GROUPS = {"00-14": "0-14", "15-59": "15-59", "60+": "60+"}
 SARI_GROUPS = {"0-4": "0-4", "5-14": "5-14", "15-34": "15-34", "35-59": "35-59", "60-79": "60-79", "80+": "80+"}
 # Share of influenza among the SARI cases by age, season 2024/25, Supplementary Table 2 of doi:10.1007/s40121-026-01384-7
-# (0-17 years 22.5 %, 18-59 years 15.7 %, 60+ years 11.4 %): the RKI gives SARI by age group only for all causes.
+# (0-17 years 22.5 %, 18-59 years 15.7 %, 60+ years 11.4 %): the RKI gives SARI by age group only for all causes. 17.9 / 23.7 /
+# 31.2 % of the SARI cases of these ages had no specified pathogen; influenza is assumed as frequent among them as among the
+# others, so the share used is influenza / (1 - unspecific): 27.4 / 20.6 / 16.6 %.
 INFLUENZA_SHARE = {"0-4": 0.225, "5-14": 0.225, "15-34": 0.157, "35-59": 0.157, "60-79": 0.114, "80+": 0.114}
+UNSPECIFIC_SHARE = {"0-4": 0.179, "5-14": 0.179, "15-34": 0.237, "35-59": 0.237, "60-79": 0.312, "80+": 0.312}
 
 # the horizon of the scenarios plus one week on each side for the smoothing of the import
 FIRST_WEEK, LAST_WEEK = "2022-W38", "2026-W21"
@@ -162,16 +165,20 @@ def write_sari_by_age(df: pd.DataFrame, target: Path, source: str) -> None:
     table = by_age(df[df.SARI == "Gesamt"], "Kalenderwoche", "Hospitalisierungsinzidenz", SARI_GROUPS,
                    f"{SARI_FILE}, SARI Gesamt")
     for group, label in SARI_GROUPS.items():
-        table[label] = table[label] * INFLUENZA_SHARE[group]
+        table[label] = table[label] * INFLUENZA_SHARE[group] / (1 - UNSPECIFIC_SHARE[group])
     with open(target, "w", encoding="utf-8") as out:
         out.write("# ESTIMATED weekly influenza SARI hospitalisation incidence per 100,000, Germany, by age group,\n"
                   "#   ICOSARI hospital sentinel.\n"
                   f"# Source: {source}, file {SARI_FILE}, from Robert Koch-Institut, \"SARI-Hospitalisierungsinzidenz\", CC BY 4.0.\n"
                   "# The RKI gives SARI by age group only for all causes (SARI Gesamt, ICD-10 J09-J22 main diagnosis), influenza SARI\n"
                   "#   only for all ages. value = Hospitalisierungsinzidenz of SARI Gesamt of the age group times the share of influenza\n"
-                  "#   among the SARI cases of the age (Supplementary Table 2 of doi:10.1007/s40121-026-01384-7, season 2024/25):\n"
-                  "#   0-4 and 5-14: 22.5 % (0-17 years); 15-34 and 35-59: 15.7 % (18-59 years); 60-79 and 80+: 11.4 % (60+ years).\n"
-                  "#   The share of one season is applied to every week, so the estimate is too high outside the influenza waves.\n"
+                  "#   among the SARI cases of the age (Supplementary Table 2 of doi:10.1007/s40121-026-01384-7, season 2024/25),\n"
+                  "#   corrected for the SARI cases without a specified pathogen (unspecific SARI): influenza / (1 - unspecific),\n"
+                  "#   i.e. influenza assumed as frequent among the unspecific cases as among the others:\n"
+                  "#   0-4 and 5-14: 22.5 % / (1 - 17.9 %) = 27.4 % (0-17 years); 15-34 and 35-59: 15.7 % / (1 - 23.7 %) = 20.6 %\n"
+                  "#   (18-59 years); 60-79 and 80+: 11.4 % / (1 - 31.2 %) = 16.6 % (60+ years).\n"
+                  "#   The share of one season is applied to every week, so the estimate is too high outside the influenza waves\n"
+                  "#   (other pathogens, e.g. RSV and SARS-CoV-2) and too low at their peaks.\n"
                   "# week = ISO week of hospital admission (Kalenderwoche). National, not the city; recent weeks are still revised.\n"
                   "# Built by src/prepare_inputs.py (model__prediction__influenza__matsim-episim) from the input of the EPISERVE run.\n"
                   "week\t" + "\t".join(table.columns) + "\n")

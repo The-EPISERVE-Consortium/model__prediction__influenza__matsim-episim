@@ -291,6 +291,20 @@ def test_annotate_viewer_with_title_first(tmp_path):
         encoding="utf-8")
 
 
+def test_annotate_viewer_observed_references(tmp_path):
+    out = viewer_files(tmp_path)
+    city = run.prepare_inputs.CITIES["cologne"]
+    origin = {city.ifsg_file: "/work/input/IfSG_Influenzafaelle.parquet", run.prepare_inputs.SARI_TARGET: "baked into the image"}
+    run.annotate_viewer(out, None, city, origin)
+    run.annotate_viewer(out, None, city, origin)  # idempotent
+    notes = (out / "notes.md").read_text(encoding="utf-8")
+    assert notes.count("## Observed data") == 1 and notes.count("- Import:") == 1
+    assert "- **Cases Comparison**: laboratory-confirmed influenza notifications (IfSG), Nordrhein-Westfalen, all ages." in notes
+    assert "; [EPISERVE Q8399965930733](https://data.episerve.zib.de/dataset/q8399965930733)\n" in notes
+    assert "extract baked into the image ([EPISERVE Q0522578154235](https://data.episerve.zib.de/dataset/q0522578154235))" in notes
+    assert "27.4 % / 20.6 % / 16.6 % for 0-17 / 18-59 / 60+ years" in notes
+
+
 def test_import_values_by_season():
     constant = {"per_day": 12.5, "by_season": True,
                 "shares_percent": {"2022/23": {"H3N2_2022_23": 81.6, "BVic": 18.4}, "2025/26": {"H3N2K_2025_26": 100.0}}}

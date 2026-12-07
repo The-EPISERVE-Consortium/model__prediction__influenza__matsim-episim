@@ -271,7 +271,7 @@ def main() -> int:
         log(f"kept {kept} snapshot(s) in {output_dir / 'snapshot'} for a later resume")
 
     copy_viewer_package(batch / "output-vis-no-seeds", output_dir)
-    annotate_viewer(output_dir, extra.get("constant_import"))
+    annotate_viewer(output_dir, extra.get("constant_import"), city, origin)
     copy_scenario(scenario, output_dir / "scenario")
     write_run_info(output_dir, config, city, iterations, origin, started, {**summary, **extra})
     log(f"done, output in {output_dir}")
@@ -357,9 +357,49 @@ def _measure_item(text: str, measure: str) -> tuple[str, int] | None:
     return None
 
 
-def annotate_viewer(output_dir: Path, constant: dict | None) -> None:
+OBSERVED_HEADING = "## Observed data"
+RKI_IFSG = "https://github.com/robert-koch-institut/Influenzafaelle_in_Deutschland"
+RKI_SARI = "https://robert-koch-institut.github.io/SARI-Hospitalisierungsinzidenz/"
+SARI_SHARE_PAPER = "https://link.springer.com/article/10.1007/s40121-026-01384-7"
+
+
+def _dataset(origin: dict[str, str], file: str, qid: str) -> str:
+    link = f"[EPISERVE {qid}](https://data.episerve.zib.de/dataset/{qid.lower()})"
+    return link if origin.get(file, "").startswith("/work/input/") else f"extract baked into the image ({link})"
+
+
+def observed_references(city: prepare_inputs.City, origin: dict[str, str]) -> str:
+    """Section of notes.md (shown at the top of the viewer) on the observed series drawn next to the model."""
+    pi = prepare_inputs
+    shares = " / ".join(f"{100 * pi.INFLUENZA_SHARE[g] / (1 - pi.UNSPECIFIC_SHARE[g]):.1f} %" for g in ("0-4", "15-34", "60-79"))
+    ifsg = f"RKI, [Influenzafälle in Deutschland]({RKI_IFSG}); {_dataset(origin, city.ifsg_file, 'Q8399965930733')}"
+    sari = f"RKI ICOSARI, [SARI-Hospitalisierungsinzidenz]({RKI_SARI}); {_dataset(origin, pi.SARI_TARGET, 'Q0522578154235')}"
+    rows = [
+        ("Cases Comparison", f"laboratory-confirmed influenza notifications (IfSG), {city.ifsg_region}, all ages", ifsg),
+        ("Infections by Age Group, Showing Symptoms by Age Group",
+         f"IfSG notification incidence per 100,000, {city.ifsg_region}, age groups 0-14, 15-59, 60+", ifsg),
+        ("Hospitalization New Cases", "influenza SARI hospitalisation incidence per 100,000, Germany, all ages", sari),
+        ("Hospitalisations by Age Group",
+         "**estimated** influenza SARI hospitalisation incidence per 100,000, Germany, age groups 0-4 to 80+: SARI of all "
+         "causes of the age group times the share of influenza among the SARI cases of the age, "
+         f"[Suppl. Table 2]({SARI_SHARE_PAPER}) (season 2024/25), corrected for the SARI cases without a specified "
+         f"pathogen: {shares} for 0-17 / 18-59 / 60+ years", sari),
+    ]
+    lines = ["", OBSERVED_HEADING, "",
+             "The circles and the dashed lines next to the model are observed data, read from the inputs of this run.", ""]
+    lines += [f"- **{plot}**: {series}. Source: {source}" for plot, series, source in rows]
+    lines += ["",
+              "Notifications are only the tested and reported part of the infections: compare the timing and the shape of "
+              f"the waves, not the level. The SARI series are national, not {city.district}; the share of influenza is "
+              "the same in every week, so the estimate by age group is too high outside the waves and too low at their peaks."]
+    return "\n".join(lines) + "\n"
+
+
+def annotate_viewer(output_dir: Path, constant: dict | None, city: prepare_inputs.City | None = None,
+                    origin: dict[str, str] | None = None) -> None:
     """Adds the import to the viewer package: columns of _info.txt, measures of metadata.yaml (shown under "Simulation
-    Parameters" since they have one value) and a line of notes.md."""
+    Parameters" since they have one value) and a line of notes.md; with the city, the section of notes.md on the observed
+    data."""
     values = import_values(constant)
 
     info = output_dir / "_info.txt"
@@ -385,7 +425,12 @@ def annotate_viewer(output_dir: Path, constant: dict | None) -> None:
     if notes.is_file():
         line = (f"- Import: constant, `{values['importPerDay']}` agents per day (25 % sample), split `{values['importShares']}`"
                 if constant else "- Import: the weekly notifications, split by the sentinel subtypes")
-        notes.write_text(notes.read_text(encoding="utf-8").rstrip("\n") + "\n" + line + "\n", encoding="utf-8")
+        text = notes.read_text(encoding="utf-8").rstrip("\n")
+        if line not in text:
+            text += "\n" + line
+        if city is not None and OBSERVED_HEADING not in text:
+            text += "\n" + observed_references(city, origin or {}).rstrip("\n")
+        notes.write_text(text + "\n", encoding="utf-8")
 
 
 def copy_scenario(scenario: Path, target: Path) -> None:

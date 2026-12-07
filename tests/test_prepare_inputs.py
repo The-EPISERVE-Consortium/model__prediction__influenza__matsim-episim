@@ -201,9 +201,10 @@ def test_write_sari_by_age(tmp_path):
     pi.write_sari_by_age(pd.concat([sari(), sari_gesamt(weeks)]), target, "test")
     rows = data_rows(target)
     assert rows[0] == "week\t0-4\t5-14\t15-34\t35-59\t60-79\t80+"
-    # SARI Gesamt times the share of influenza of the age: 22.5 / 15.7 / 11.4 %
-    assert rows[1] == f"{weeks[0]}\t2.25\t2.25\t1.57\t1.57\t1.14\t1.14"
-    assert rows[2] == f"{weeks[1]}\t4.50\t4.50\t3.14\t3.14\t2.28\t2.28"
+    # SARI Gesamt times the share of influenza of the age, corrected for the unspecific SARI:
+    # 22.5 / (1 - 17.9) = 27.4 %, 15.7 / (1 - 23.7) = 20.6 %, 11.4 / (1 - 31.2) = 16.6 %
+    assert rows[1] == f"{weeks[0]}\t2.74\t2.74\t2.06\t2.06\t1.66\t1.66"
+    assert rows[2] == f"{weeks[1]}\t5.48\t5.48\t4.12\t4.12\t3.31\t3.31"
     assert len(rows) == len(weeks) + 1
 
 
