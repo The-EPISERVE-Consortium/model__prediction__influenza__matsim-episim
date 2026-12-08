@@ -14,7 +14,7 @@ This repository is a thin adapter. It holds no model code: the image builds mats
 | [`src/external.py`](src/external.py) | with `fetch_external`: school holidays and weather from their public APIs, raw responses kept |
 | [`src/snapshots.py`](src/snapshots.py) | with `resume_from`: the snapshots of a previous run, downloaded from DOIP by its QID |
 | [`src/outputs.py`](src/outputs.py) | converts the batch output into the declared output files |
-| [`fdo.json`](fdo.json) | model card (EPISERVE model-card v1) |
+| [`model-card.json`](model-card.json) | model card (EPISERVE model-card v1) |
 | [`.github/workflows/publish.yml`](.github/workflows/publish.yml) | card check, image build, tests, push to ghcr.io |
 
 ## What a run does
@@ -230,7 +230,7 @@ podman run --rm -v "$PWD/work:/work" episim-model
    changes in `src/` (file names in `prepare_inputs.CITIES`, generator arguments in `run.GENERATORS`).
 3. Push to `main` (image `latest` and `sha-<commit>`) or tag `vX.Y.Z` for a pinned version.
 
-The platform reads `fdo.json` from the default branch once an hour; keep the card and `src/run.py` in agreement
+The platform reads `model-card.json` from the default branch once an hour; keep the card and `src/run.py` in agreement
 (`tests/test_config.py` checks it).
 
 ## License

@@ -60,7 +60,7 @@ ENV PATH=/opt/episim/venv/bin:$PATH
 COPY --from=build --chown=10001:10001 /out/episim.jar episim.jar
 # the scenarios of the pinned commit; run.py copies them into a writable folder per run
 COPY --from=episim-source --chown=10001:10001 /Scenarios Scenarios
-COPY episim.ref fdo.json pyproject.toml requirements-test.txt ./
+COPY episim.ref model-card.json pyproject.toml requirements-test.txt ./
 COPY src src
 COPY tests tests
 # which matsim-episim commit is inside; a local build context (--build-context) has no EPISIM_SOURCE

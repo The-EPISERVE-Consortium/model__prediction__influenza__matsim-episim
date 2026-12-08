@@ -1,7 +1,7 @@
 """Model run of the multi-season influenza scenarios (Cologne, Berlin) on the EPISERVE platform.
 
 Contract of the platform's model-runner: inputs and config.json in /work/input, everything written to /work/output is
-stored with the run. The model card is fdo.json in the root of the repository. The Java model (episim.jar) and the
+stored with the run. The model card is model-card.json in the root of the repository. The Java model (episim.jar) and the
 scenarios come from the matsim-episim commit pinned in episim.ref.
 
     python src/run.py                      the run (what the model-runner starts)

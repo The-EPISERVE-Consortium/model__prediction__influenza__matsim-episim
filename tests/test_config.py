@@ -1,4 +1,4 @@
-"""config.json validation of run.py and the agreement of run.py with the model card (fdo.json)."""
+"""config.json validation of run.py and the agreement of run.py with the model card (model-card.json)."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ import prepare_inputs
 import run
 
 ROOT = Path(__file__).resolve().parents[1]
-CARD = json.loads((ROOT / "fdo.json").read_text(encoding="utf-8"))
+CARD = json.loads((ROOT / "model-card.json").read_text(encoding="utf-8"))
 PARAMETERS = CARD["episerve:parameters"]["properties"]
 
 
