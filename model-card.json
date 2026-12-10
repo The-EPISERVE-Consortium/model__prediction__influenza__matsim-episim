@@ -8,7 +8,7 @@
   "@type": "SoftwareApplication",
   "conformsTo": "https://api.episerve.zib.de/schemas/model-card/v1.json",
   "name": "model__prediction__influenza__matsim-episim",
-  "description": "Agent-based simulation of four influenza seasons (2022/23 to 2025/26) in Cologne or Berlin on MATSim mobility, with strains, immunity and vaccination.",
+  "description": "Agent-based simulation of the influenza seasons from 2022/23 (four with data up to 2025/26, later ones as scenarios up to 2034/35) in Cologne or Berlin on MATSim mobility, with strains, immunity and vaccination.",
   "url": "ghcr.io/the-episerve-consortium/model__prediction__influenza__matsim-episim",
   "codeRepository": "https://github.com/The-EPISERVE-Consortium/model__prediction__influenza__matsim-episim",
   "license": "AGPL-3.0-only",
@@ -26,7 +26,7 @@
     "frequency": "weekly",
     "probabilistic": true,
     "covariates": true,
-    "maxHorizon": 190,
+    "maxHorizon": 660,
     "parameterRoles": {
       "horizon": "prediction_length"
     }
@@ -49,10 +49,10 @@
       "prediction_length": {
         "type": "integer",
         "minimum": 1,
-        "maximum": 190,
+        "maximum": 660,
         "default": 190,
         "unit": "weeks",
-        "description": "Weeks to simulate from 2022-09-26 (Monday of ISO week 39/2022). 33 covers the first season, 190 all four seasons up to 2026-05-17."
+        "description": "Weeks to simulate from 2022-09-26 (Monday of ISO week 39/2022). 33 covers the first season, 190 all four seasons with data up to 2026-05-17 (the default). Above 190 the run goes on, at most 660 weeks to 2035-05-20, with one season a year (window Monday of ISO week 39 to Sunday of ISO week 20, cut at the last day) whose strain is a new variant of the lineage future_lineages gives, related by 0.4 to the strain before it in its lineage (the protection one gives against the other); these seasons have the mean daily import of the four seasons (or the constant import), no vaccination, the school holidays of the last complete school year repeated (Easter-bound ones moved with Easter) and the average weather year after the last day with weather."
       },
       "seeds": {
         "type": "integer",
@@ -93,8 +93,8 @@
         "type": "integer",
         "default": 0,
         "minimum": 0,
-        "maximum": 1329,
-        "description": "With resume true, the day (1 to 1329, counted from 2022-09-26) to resume each seed from; 0 (the default) takes the latest snapshot of the seed. A run only writes snapshots every 100 days, so most values find none. Needs resume true."
+        "maximum": 4619,
+        "description": "With resume true, the day (1 to 4619, counted from 2022-09-26) to resume each seed from; 0 (the default) takes the latest snapshot of the seed. A run only writes snapshots every 100 days, so most values find none. Needs resume true."
       },
       "keep_snapshots": {
         "type": "boolean",
@@ -125,15 +125,21 @@
         "pattern": "^([A-Za-z0-9_]+=[0-9]+(\\.[0-9]+)?(,[A-Za-z0-9_]+=[0-9]+(\\.[0-9]+)?)*)?$",
         "default": "",
         "description": "With import_per_day above 0, the split of the constant import in percent per strain, summing to 100, e.g. H3N2_2022_23=81.6,BVic=18.4. Empty (the default): the split of the default import over the simulated period (for the first season of Cologne about 81.6 % H3N2_2022_23 and 18.4 % BVic). Strains of Cologne and Berlin: H3N2_2022_23, BVic, H1N1pdm09_2023_24, H1N1pdm09_2024_25, H3N2K_2025_26."
+      },
+      "future_lineages": {
+        "type": "string",
+        "pattern": "^((H3N2|H1N1|H1N1pdm09|BVic|B)(,(H3N2|H1N1|H1N1pdm09|BVic|B))*)?$",
+        "default": "",
+        "description": "With prediction_length above 190, the lineage of each season after 2025/26 in order, separated by commas: H3N2, H1N1 or BVic, e.g. H3N2,H1N1 for 2026/27 and 2027/28; a later season takes the last entry. Empty (the default): H3N2 for all, the lineage of 2025/26. The strain of a season is named by lineage and season, e.g. H3N2_2026_27, and gets the age profile of the susceptibility of its lineage."
       }
     },
     "rules": [
-      "The simulated period always starts on 2022-09-26; the input data do not move the start, they shape the import of infections and the vaccination.",
+      "The simulated period always starts on 2022-09-26; the input data do not move the start, they shape the import of infections and the vaccination of the four seasons with data. future_lineages needs prediction_length above 190.",
       "tasks must not exceed seeds to be useful; memory has to cover tasks times the memory of one simulation.",
       "With dry_run true only run_info.json and scenario/ are written; predictions.tsv and the other declared outputs are missing.",
       "fetch_external true replaces the baked holiday and weather files by the answers of OpenHolidays and Open-Meteo (raw responses in external/); without it they are the files of the pinned matsim-episim commit.",
       "resume needs the snapshots of a previous run with keep_snapshots true: resume_from with its QID (downloaded from DOIP by the run), or its snapshot/ output as the snapshot input, not both; snapshot_at and resume_from need resume true.",
-      "import_shares needs import_per_day above 0; the constant import replaces the notification-driven import for the whole simulated period, and the applied split and totals go into run_info.json."
+      "import_shares needs import_per_day above 0; the constant import replaces the notification-driven import for the whole simulated period, and the applied split and totals go into run_info.json. Without import_shares a season after 2025/26 gives all of it to its one strain."
     ]
   },
   "episerve:inputs": [
@@ -467,7 +473,7 @@
   },
   "episerve:documentation": {
     "method": "MATSim Episim: agents follow the daily activity patterns of a MATSim/Senozon mobility model; infections happen in shared facilities and vehicles with an age- and progression-dependent model with seasonality and weather-driven outdoor fraction. Five strains over four seasons (A(H3N2), A(H1N1)pdm09, B/Victoria), cross-protection between seasons, imported infections shaped by the IfSG notifications and split by the FluNet sentinel, school holidays, and seasonal vaccination of the persons aged 60 and over.",
-    "intendedUse": "Scenario analysis of past influenza seasons in Cologne and Berlin (e.g. with and without vaccination, sensitivity to the transmissibility) and comparison with surveillance data. It is not an operational forecast: the period is fixed to 2022-09-26 to 2026-05-17. Besides the declared files a run writes run_info.json (config, image build, origin of every input), the covid-sim viewer package unpacked at the root (metadata.yaml, _info.txt, notes.md, summaries/, observed/) and scenario/ (the generated config, policy and data files as run).",
+    "intendedUse": "Scenario analysis of past influenza seasons in Cologne and Berlin (e.g. with and without vaccination, sensitivity to the transmissibility) and comparison with surveillance data. It is not an operational forecast: the seasons with data end on 2026-05-17; later seasons (prediction_length above 190) are scenarios on assumed lineages, the mean import, the average weather and repeated school holidays, without vaccination. Besides the declared files a run writes run_info.json (config, image build, origin of every input), the covid-sim viewer package unpacked at the root (metadata.yaml, _info.txt, notes.md, summaries/, observed/) and scenario/ (the generated config, policy and data files as run).",
     "limitations": "25 % samples of the population. The import follows state-level notifications (NRW for Cologne), which are testing-driven; only their shape is used. Vaccination coverage comes from statutory-insurance claims data; the campaign timing is a placeholder. The mobility of a typical weekday, Saturday and Sunday is the same over all seasons. One simulation of all four seasons takes about an hour on 8 cores.",
     "trainingData": "Calibrated by hand with the common factor gamma against the IfSG notifications and the ICOSARI SARI hospitalisations of the seasons 2022/23 to 2025/26; the calibration is not finished, the default gamma 0.5 is provisional.",
     "references": [

@@ -7,9 +7,12 @@ scenarios come from the matsim-episim commit pinned in episim.ref.
     python src/run.py                      the run (what the model-runner starts)
     python src/run.py --check-config FILE  validates a config.json and prints it with the defaults, without running
 
-The run is a forecast in the sense of the platform only: the simulation always starts on 2022-09-26 (Monday of ISO week
-39/2022) and runs prediction_length weeks of the past four seasons (at most 190, up to 2026-05-17). The output is the
-simulated weekly epidemic, one series per seed, summarised as mean and 10th/90th percentile over the seeds.
+The simulation always starts on 2022-09-26 (Monday of ISO week 39/2022) and runs prediction_length weeks. The four seasons
+2022/23 to 2025/26 (190 weeks, up to 2026-05-17) have data; a longer run goes on to at most 2035-05-20 (660 weeks) with one
+season a year whose strain is a new variant of the lineage future_lineages gives for it, the mean import of the seasons with
+data (or the constant import), no vaccination, the school holidays of the last complete school year repeated and the average
+weather year where there is no weather (see MultiSeasonHorizon of matsim-episim). The output is the simulated weekly
+epidemic, one series per seed, summarised as mean and 10th/90th percentile over the seeds.
 
 Steps: rebuild the scenario data from the EPISERVE inputs (prepare_inputs) and, with fetch_external, the holidays and the
 weather from their public APIs (external), with resume_from fetch the snapshots of a previous run from DOIP (snapshots),
@@ -40,7 +43,9 @@ WORK = Path(os.environ.get("EPISERVE_WORK", "/work"))
 JAR = APP / "episim.jar"
 
 START = datetime.date(2022, 9, 26)
-MAX_WEEKS = 190  # 1,330 days, 2022-09-26 to 2026-05-17
+KNOWN_WEEKS = 190  # 1,330 days, 2022-09-26 to 2026-05-17: the four seasons with data
+MAX_WEEKS = 660  # 4,620 days, to 2035-05-20 (MultiSeasonHorizon.MAX_END of matsim-episim)
+LINEAGES = {"H3N2": "H3N2", "H1N1": "H1N1", "H1N1PDM09": "H1N1", "BVIC": "BVic", "B": "BVic"}
 MAX_SEEDS = 10   # @GenerateSeeds of RunInfluenzaGamma
 GAMMA_GRID = [round(0.05 * i, 2) for i in range(1, 31)]
 
@@ -49,9 +54,9 @@ GENERATORS = {
     "berlin": ("org.matsim.episim.run.scenarios.berlin.GenerateInfluenzaConfig", "berlin-multiseason"),
 }
 
-DEFAULTS = {"prediction_length": MAX_WEEKS, "seeds": 2, "gamma": 0.5, "vaccination": True, "tasks": 1, "dry_run": False,
+DEFAULTS = {"prediction_length": KNOWN_WEEKS, "seeds": 2, "gamma": 0.5, "vaccination": True, "tasks": 1, "dry_run": False,
             "resume": False, "snapshot_at": None, "keep_snapshots": False, "fetch_external": False,
-            "resume_from": None, "import_per_day": 0, "import_shares": None}
+            "resume_from": None, "import_per_day": 0, "import_shares": None, "future_lineages": None}
 MAX_IMPORT_PER_DAY = 1000
 LOG_FILE = "model.log"  # the whole log of the run in /work/output; the platform keeps only a cut run.log
 
@@ -129,6 +134,14 @@ def read_config(path: Path) -> dict:
         except constant_import.ConstantImportError as e:
             raise ConfigError(str(e)) from e
 
+    # the lineage of each season after 2025/26; "" or null: A(H3N2) for all
+    if config["future_lineages"] == "":
+        config["future_lineages"] = None
+    if config["future_lineages"] is not None:
+        config["future_lineages"] = parse_lineages(config["future_lineages"])
+        if config["prediction_length"] <= KNOWN_WEEKS:
+            raise ConfigError(f"future_lineages needs prediction_length above {KNOWN_WEEKS} (a season after 2025/26)")
+
     resume_from = config["resume_from"]
     if resume_from is not None:
         if not isinstance(resume_from, str) or not snapshots.QID.match(resume_from):
@@ -136,6 +149,40 @@ def read_config(path: Path) -> dict:
         if not config["resume"]:
             raise ConfigError("resume_from needs resume: true")
     return config
+
+
+def parse_lineages(value) -> str:
+    """'h3n2, H1N1,B' -> 'H3N2,H1N1,BVic', the argument of the generator."""
+    if not isinstance(value, str):
+        raise ConfigError(f"future_lineages must be a string such as 'H3N2,H1N1', got {value!r}")
+    parts = [p.strip() for p in value.split(",")]
+    if not parts or any(p.upper() not in LINEAGES for p in parts):
+        raise ConfigError(f"future_lineages must list H3N2, H1N1 or BVic separated by commas, got {value!r}")
+    return ",".join(LINEAGES[p.upper()] for p in parts)
+
+
+def horizon_arguments(config: dict) -> list[str]:
+    """Generator arguments of a run beyond the four seasons with data: its last day and the lineages of the later seasons."""
+    weeks = config["prediction_length"]
+    if weeks <= KNOWN_WEEKS:
+        return []
+    end = START + datetime.timedelta(days=weeks * 7 - 1)
+    arguments = ["--horizon-end", end.isoformat()]
+    if config["future_lineages"] is not None:
+        arguments += ["--future-lineages", config["future_lineages"]]
+    return arguments
+
+
+def future_note(config: dict) -> str | None:
+    """The line of notes.md on the seasons after 2025/26 of a run beyond the four seasons with data."""
+    if config["prediction_length"] <= KNOWN_WEEKS:
+        return None
+    end = START + datetime.timedelta(days=config["prediction_length"] * 7 - 1)
+    lineages = config["future_lineages"] or "H3N2"
+    return (f"- Seasons after 2025/26 (to {end}): scenarios, not forecasts. Each has one new strain of the lineage "
+            f"`{lineages}` (in season order, the last one for later seasons), related by 0.4 to the strain before it in its "
+            "lineage; no vaccination, the school holidays of the last complete school year repeated, the average weather "
+            "year after the last day with weather.")
 
 
 def check_vaccination(config_xml: Path, vaccination: bool) -> None:
@@ -220,7 +267,8 @@ def main() -> int:
     origin = prepare_inputs.prepare(input_dir, scenario, city)
     if config["fetch_external"]:
         # holidays and weather from their public APIs; raw responses kept in the output (see external.py)
-        origin.update(external.fetch(scenario, city, output_dir / "external"))
+        origin.update(external.fetch(scenario, city, output_dir / "external",
+                                     until=START + datetime.timedelta(days=iterations - 1)))
     if config["resume_from"] is not None:
         # the snapshots of a previous run, from the public DOIP repository instead of an input (see snapshots.py)
         build = (APP / "BUILD_INFO").read_text(encoding="utf-8") if (APP / "BUILD_INFO").exists() else None
@@ -229,7 +277,8 @@ def main() -> int:
         log(f"{file}: {source}")
 
     generator, scenario_arg = GENERATORS[city.key]
-    java(generator, scenario_arg, *([] if config["vaccination"] else ["--without-vaccination"]), cwd=run_dir)
+    java(generator, scenario_arg, *([] if config["vaccination"] else ["--without-vaccination"]), *horizon_arguments(config),
+         cwd=run_dir)
     check_vaccination(scenario / "config.xml", config["vaccination"])
     extra = {}
     if config["import_per_day"] > 0:
@@ -249,7 +298,8 @@ def main() -> int:
 
     batch_args = ["--scenario", f"Scenarios/{city.folder}", "--seeds", str(config["seeds"]),
                   "--gamma", f"{config['gamma']:.2f}", "--tasks", str(config["tasks"])]
-    if config["prediction_length"] < MAX_WEEKS:
+    if config["prediction_length"] < KNOWN_WEEKS:
+        # a run beyond the four seasons ends with the horizon of its generated scenario.yaml
         batch_args += ["--iterations", str(iterations)]
     if config["resume"]:
         batch_args += ["--snapshot-dir", str(snapshot_input)]
@@ -271,7 +321,7 @@ def main() -> int:
         log(f"kept {kept} snapshot(s) in {output_dir / 'snapshot'} for a later resume")
 
     copy_viewer_package(batch / "output-vis-no-seeds", output_dir)
-    annotate_viewer(output_dir, extra.get("constant_import"), city, origin)
+    annotate_viewer(output_dir, extra.get("constant_import"), city, origin, future_note(config))
     copy_scenario(scenario, output_dir / "scenario")
     write_run_info(output_dir, config, city, iterations, origin, started, {**summary, **extra})
     log(f"done, output in {output_dir}")
@@ -396,7 +446,7 @@ def observed_references(city: prepare_inputs.City, origin: dict[str, str]) -> st
 
 
 def annotate_viewer(output_dir: Path, constant: dict | None, city: prepare_inputs.City | None = None,
-                    origin: dict[str, str] | None = None) -> None:
+                    origin: dict[str, str] | None = None, future: str | None = None) -> None:
     """Adds the import to the viewer package: columns of _info.txt, measures of metadata.yaml (shown under "Simulation
     Parameters" since they have one value) and a line of notes.md; with the city, the section of notes.md on the observed
     data."""
@@ -428,6 +478,8 @@ def annotate_viewer(output_dir: Path, constant: dict | None, city: prepare_input
         text = notes.read_text(encoding="utf-8").rstrip("\n")
         if line not in text:
             text += "\n" + line
+        if future is not None and future not in text:
+            text += "\n" + future
         if city is not None and OBSERVED_HEADING not in text:
             text += "\n" + observed_references(city, origin or {}).rstrip("\n")
         notes.write_text(text + "\n", encoding="utf-8")

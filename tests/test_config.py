@@ -38,8 +38,23 @@ def test_card_defaults_mean_not_set(tmp_path):
 def test_full_config(tmp_path):
     raw = {"city": "berlin", "prediction_length": 33, "seeds": 3, "gamma": 0.85, "vaccination": False, "tasks": 2,
            "dry_run": True, "resume": True, "snapshot_at": 700, "keep_snapshots": True, "fetch_external": True,
-           "resume_from": "Q1794860351655", "import_per_day": 2.5, "import_shares": "H3N2_2022_23=81.6,BVic=18.4"}
+           "resume_from": "Q1794860351655", "import_per_day": 2.5, "import_shares": "H3N2_2022_23=81.6,BVic=18.4",
+           "future_lineages": None}
     assert run.read_config(config_file(tmp_path, raw)) == raw
+
+
+def test_future_lineages(tmp_path):
+    config = run.read_config(config_file(tmp_path, {"city": "cologne", "prediction_length": 243,
+                                                    "future_lineages": "h3n2, H1N1pdm09,b"}))
+    assert config["future_lineages"] == "H3N2,H1N1,BVic"
+    assert run.horizon_arguments(config) == ["--horizon-end", "2027-05-23", "--future-lineages", "H3N2,H1N1,BVic"]
+    # the four seasons: the generator as before; beyond them without lineages: A(H3N2) for all (the generator's default)
+    assert run.horizon_arguments(run.read_config(config_file(tmp_path, {"city": "cologne"}))) == []
+    assert run.horizon_arguments(run.read_config(config_file(tmp_path, {"city": "cologne", "prediction_length": 660}))) \
+        == ["--horizon-end", "2035-05-20"]
+    assert run.read_config(config_file(tmp_path, {"city": "cologne", "future_lineages": ""}))["future_lineages"] is None
+    assert "lineage `H3N2,H1N1,BVic`" in run.future_note(config) and "to 2027-05-23" in run.future_note(config)
+    assert run.future_note(run.read_config(config_file(tmp_path, {"city": "cologne"}))) is None
 
 
 def test_gamma_is_rounded_to_the_grid(tmp_path):
@@ -52,8 +67,8 @@ def test_gamma_is_rounded_to_the_grid(tmp_path):
     ({}, "city must be one of"),
     ({"city": "hamburg"}, "city must be one of"),
     ({"city": "cologne", "horizon": 3}, "unknown parameters ['horizon']"),
-    ({"city": "cologne", "prediction_length": 0}, "prediction_length must be an integer from 1 to 190"),
-    ({"city": "cologne", "prediction_length": 191}, "prediction_length must be an integer from 1 to 190"),
+    ({"city": "cologne", "prediction_length": 0}, "prediction_length must be an integer from 1 to 660"),
+    ({"city": "cologne", "prediction_length": 661}, "prediction_length must be an integer from 1 to 660"),
     ({"city": "cologne", "prediction_length": 4.0}, "prediction_length must be an integer"),
     ({"city": "cologne", "seeds": True}, "seeds must be an integer"),
     ({"city": "cologne", "seeds": 11}, "seeds must be an integer from 1 to 10"),
@@ -66,12 +81,15 @@ def test_gamma_is_rounded_to_the_grid(tmp_path):
     ({"city": "cologne", "resume": "yes"}, "resume must be true or false"),
     ({"city": "cologne", "keep_snapshots": 1}, "keep_snapshots must be true or false"),
     ({"city": "cologne", "snapshot_at": 700}, "snapshot_at needs resume"),
-    ({"city": "cologne", "resume": True, "snapshot_at": -1}, "snapshot_at must be an integer from 1 to 1329"),
-    ({"city": "cologne", "resume": True, "snapshot_at": 1330}, "snapshot_at must be an integer from 1 to 1329"),
+    ({"city": "cologne", "resume": True, "snapshot_at": -1}, "snapshot_at must be an integer from 1 to 4619"),
+    ({"city": "cologne", "resume": True, "snapshot_at": 4620}, "snapshot_at must be an integer from 1 to 4619"),
     ({"city": "cologne", "resume": True, "snapshot_at": True}, "snapshot_at must be an integer"),
     ({"city": "cologne", "resume_from": "Q1794860351655"}, "resume_from needs resume"),
     ({"city": "cologne", "resume": True, "resume_from": "1794860351655"}, "resume_from must be the QID"),
     ({"city": "cologne", "resume": True, "resume_from": 1794860351655}, "resume_from must be the QID"),
+    ({"city": "cologne", "prediction_length": 243, "future_lineages": "H5N1"}, "future_lineages must list"),
+    ({"city": "cologne", "prediction_length": 243, "future_lineages": ["H3N2"]}, "future_lineages must be a string"),
+    ({"city": "cologne", "future_lineages": "H3N2"}, "future_lineages needs prediction_length above 190"),
 ])
 def test_bad_config(tmp_path, raw, message):
     with pytest.raises(run.ConfigError, match=None) as e:
@@ -114,7 +132,7 @@ def test_card_parameters_match_the_code():
     assert set(PARAMETERS) == set(run.DEFAULTS) | {"city"}
     assert CARD["episerve:parameters"]["required"] == ["city"]
     # the card cannot declare null (model-card v1); read_config maps these to None
-    unset = {"snapshot_at": 0, "resume_from": "", "import_shares": ""}
+    unset = {"snapshot_at": 0, "resume_from": "", "import_shares": "", "future_lineages": ""}
     for name, default in run.DEFAULTS.items():
         assert PARAMETERS[name]["default"] == (unset[name] if default is None else default), name
 
@@ -126,6 +144,11 @@ def test_card_bounds_match_the_code():
     # an enum, not multipleOf 0.05: the API checks multipleOf in floating point and refuses e.g. 0.7 (0.7 / 0.05 = 13.999...)
     assert PARAMETERS["gamma"]["enum"] == run.GAMMA_GRID and "multipleOf" not in PARAMETERS["gamma"]
     assert PARAMETERS["import_per_day"]["maximum"] == run.MAX_IMPORT_PER_DAY
+    assert PARAMETERS["prediction_length"]["default"] == run.KNOWN_WEEKS
+    assert PARAMETERS["snapshot_at"]["maximum"] == run.MAX_WEEKS * 7 - 1
+    # the last day of the longest run is MultiSeasonHorizon.MAX_END of matsim-episim, the end of the window of 2034/35
+    import constant_import
+    assert run.START + run.datetime.timedelta(days=run.MAX_WEEKS * 7 - 1) == constant_import.window(2034)[1]
     assert CARD["episerve:task"]["parameterRoles"] == {"horizon": "prediction_length"}
 
 

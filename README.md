@@ -25,7 +25,8 @@ This repository is a thin adapter. It holds no model code: the image builds mats
    With `fetch_external` the holidays and the weather come from their APIs, with `resume_from` the snapshots of a
    previous run from DOIP.
 3. Writes config, progression and policy with `GenerateInfluenzaConfig` (`--without-vaccination` if `vaccination` is
-   false) and checks that the vaccination module is present or absent accordingly.
+   false; `--horizon-end` and `--future-lineages` for a run beyond 2026-05-17) and checks that the vaccination module is
+   present or absent accordingly.
 4. Simulates with `RunInfluenzaGamma` from 2022-09-26 for `prediction_length` weeks.
 5. Converts the output ([`outputs.py`](src/outputs.py)) into `/work/output`.
 
@@ -34,28 +35,53 @@ The mobility (events) and the population are read from the public VSP SVN during
 
 ### A forecast in name only
 
-Version 1 of the EPISERVE model card knows only the task `forecast`. The scenarios simulate the past: the start is always
-2022-09-26 (Monday of ISO week 39/2022) and `prediction_length` (the horizon role) is the number of weeks simulated from
-there, at most 190 (up to 2026-05-17). The "forecast interval" is the spread over the seeds.
+Version 1 of the EPISERVE model card knows only the task `forecast`. The start is always 2022-09-26 (Monday of ISO week
+39/2022) and `prediction_length` (the horizon role) is the number of weeks simulated from there. The default 190 covers the
+four seasons with data (up to 2026-05-17); longer runs go on as scenarios (next section), at most 660 weeks (up to
+2035-05-20). The "forecast interval" is the spread over the seeds.
+
+### Seasons after 2025/26
+
+A `prediction_length` above 190 adds one season a year (`MultiSeasonHorizon` of matsim-episim), its window the Monday of
+ISO week 39 to the Sunday of ISO week 20, cut at the last simulated day (2026/27: 2026-09-21 to 2027-05-23, 243 weeks).
+Each has one new strain, a drifted variant of the lineage `future_lineages` names for it (`H3N2,H1N1`: A(H3N2) in 2026/27,
+A(H1N1)pdm09 in 2027/28 and later; empty: A(H3N2) for all), named like `H3N2_2026_27`:
+
+- **Immunity**: relation 0.4 to the strain before it in its lineage, the product of the steps to older ones (an A(H3N2)
+  infection of 2022/23 protects against `H3N2_2026_27` with 0.4 x 0.4 of its strength); no protection between subtypes
+  against infection, none between A and B. The age profile of the susceptibility is that of the lineage.
+- **Import**: the mean daily import of the four seasons, all to the one strain; with `import_per_day` the constant import of
+  the season window goes to that strain.
+- **Vaccination**: none. The data (coverage, match of the vaccine) end with 2025/26.
+- **School holidays**: the holidays of the last complete school year (one with summer holidays) repeated, Easter, Whitsun
+  and bridge days moved with Easter, the others to the same weekday; what the holiday file has (with `fetch_external` the
+  answer of OpenHolidays up to a month after the last day) takes precedence.
+- **Weather**: the file up to its last day (with `fetch_external` Open-Meteo up to a week ago), then the average year
+  1996-2025.
+
+The mobility and the population stay those of the four seasons. These seasons are scenarios, not forecasts: the lineage,
+the import and the weather are assumptions. A snapshot of such a run serves any later one of the same build (the
+snapshot stores strains by name), e.g. a snapshot in the summer of 2026 for several variants of 2026/27.
 
 ## Parameters (`config.json`)
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `city` | (required) | `cologne` (Scenarios/Cologne-multiseason) or `berlin` (Scenarios/Berlin-multiseason) |
-| `prediction_length` | 190 | weeks from 2022-09-26; 33 is the first season |
+| `prediction_length` | 190 | weeks from 2022-09-26; 33 is the first season, 190 the four seasons with data, up to 660 (2035-05-20) with the seasons after 2025/26 (see above) |
 | `seeds` | 2 | number of seeds (1 to 10), the first ones of the batch |
 | `gamma` | 0.5 | common calibration factor, 0.05 to 1.50 in steps of 0.05; 0.5 is provisional (the calibration is not finished), 1.0 is the uncalibrated configuration and gives far more infections than observed |
 | `vaccination` | true | false runs the scenario without the seasonal vaccination of the persons aged 60 and over |
 | `tasks` | 1 | simulations in parallel; each needs about 8 GB (Cologne) to 14 GB (Berlin) |
 | `dry_run` | false | true runs everything but the simulation (see below) |
 | `resume` | false | true continues each seed from a snapshot instead of simulating it from 2022-09-26 (see "Resuming from a snapshot" below) |
-| `snapshot_at` | 0 | with `resume`, the day (1 to 1329) to resume from; 0 takes the latest snapshot of the seed |
+| `snapshot_at` | 0 | with `resume`, the day (1 to 4619) to resume from; 0 takes the latest snapshot of the seed |
 | `keep_snapshots` | false | true writes every seed's snapshot files into this run's `snapshot/` output, for a later `resume` |
 | `fetch_external` | false | true fetches the school holidays and the weather at run time instead of using the baked files (see "Holidays and weather from their APIs" below) |
 | `resume_from` | `""` | with `resume`, the QID of a previous run whose snapshots the run downloads from DOIP itself (see "Resuming from a snapshot" below) |
 | `import_per_day` | 0 | above 0: a constant import of this many agents (25 % sample) on every simulated day instead of the import shaped by the notifications (see "Constant import" below) |
 | `import_shares` | `""` | with `import_per_day`: percent per strain, e.g. `H3N2_2022_23=81.6,BVic=18.4`; empty takes the split of the default import over the simulated period |
+| `future_lineages` | `""` | with `prediction_length` above 190: the lineage of each season after 2025/26, e.g. `H3N2,H1N1`; a later season takes the last entry; empty is `H3N2` for all |
 
 ### Constant import
 
@@ -141,8 +167,8 @@ With `"fetch_external": true` [`src/external.py`](src/external.py) replaces two 
 
 | File | API | Request |
 |---|---|---|
-| `nrw-school-holidays-2022-26.tsv` / `berlin-school-holidays-2022-26.tsv` | [OpenHolidays](https://openholidaysapi.org) `/SchoolHolidays` | subdivision `DE-NW` or `DE-BE`, 2022-08-01 to 2026-05-31 in pieces of at most 1,095 days (the limit of the API) |
-| `cologne-weather-2022-26.csv` / `berlin-weather-2022-26.csv` | [Open-Meteo](https://open-meteo.com) Historical Weather `/v1/archive` | the request of the baked file: 50.94 N 6.96 E or 52.47 N 13.40 E, 2022-09-01 to 2026-05-31, `temperature_2m_max`, `precipitation_sum` |
+| `nrw-school-holidays-2022-26.tsv` / `berlin-school-holidays-2022-26.tsv` | [OpenHolidays](https://openholidaysapi.org) `/SchoolHolidays` | subdivision `DE-NW` or `DE-BE`, 2022-08-01 to 2026-05-31 (a run beyond 2026-05-17: to a month after its last day) in pieces of at most 1,095 days (the limit of the API) |
+| `cologne-weather-2022-26.csv` / `berlin-weather-2022-26.csv` | [Open-Meteo](https://open-meteo.com) Historical Weather `/v1/archive` | the request of the baked file: 50.94 N 6.96 E or 52.47 N 13.40 E, 2022-09-01 to 2026-05-31 (a run beyond 2026-05-17: to two weeks after its last day, at most to a week before the run), `temperature_2m_max`, `precipitation_sum` |
 
 The holiday names are mapped to those of the baked files (Herbstferien `autumn`, Weihnachtsferien `christmas`, Winterferien
 `winter`, Osterferien `easter`, Sommerferien `summer`, Unterrichtsfreier Tag `bridge_day`; a one-day Pfingstferien is

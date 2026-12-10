@@ -7,12 +7,12 @@ from day to day, so the totals are exact. All other strains and all days after t
 keeps an entry for every day of the map, because the model seeds one infection a day before the first entry of a strain
 and keeps the last value after its last one.
 
-Without import_shares the import follows the seasons of the generated one (SEASONS, the windows of MultiSeasonImport of
-matsim-episim, Monday of KW39 to Sunday of KW20): every simulated day inside a season window imports N agents, split
+Without import_shares the import follows the seasons of the generated one (the windows of MultiSeasonImport of
+matsim-episim, Monday of KW39 to Sunday of KW20, for any year): every simulated day inside a season window imports N agents, split
 between the strains as the generated import of that season within the simulated period (first season of Cologne: about
 H3N2_2022_23 81.6 % and BVic 18.4 %), and the days between the windows (the summers) import none, as in the generated
-import. So a multi-season run imports each strain only in its season. With import_shares every simulated day imports N
-agents with that one split.
+import. So a multi-season run imports each strain only in its season; a season after 2025/26 has one strain, which gets all
+of it. With import_shares every simulated day imports N agents with that one split.
 """
 from __future__ import annotations
 
@@ -24,18 +24,33 @@ PARAM = re.compile(r'(<param name="infectionsPerDay" value=")([^"]*)(")')
 SHARES = re.compile(r"^\s*([A-Za-z0-9_]+\s*=\s*[0-9]+(\.[0-9]+)?\s*)(,\s*[A-Za-z0-9_]+\s*=\s*[0-9]+(\.[0-9]+)?\s*)*$")
 IGNORED = "SARS_CoV_2"  # the generator's zero map for the COVID strain, kept as it is
 
-# MultiSeasonImport.SEASONS of matsim-episim: name, first and last day of the import window
-SEASONS = [
-    ("2022/23", datetime.date(2022, 9, 26), datetime.date(2023, 5, 21)),
-    ("2023/24", datetime.date(2023, 9, 25), datetime.date(2024, 5, 19)),
-    ("2024/25", datetime.date(2024, 9, 23), datetime.date(2025, 5, 18)),
-    ("2025/26", datetime.date(2025, 9, 22), datetime.date(2026, 5, 17)),
-]
+def window(year: int) -> tuple[datetime.date, datetime.date]:
+    """The import window of the season starting in year, as MultiSeasonImport.window of matsim-episim: the Monday of ISO
+    week 39 to the Sunday of ISO week 20 of the next year."""
+    return datetime.date.fromisocalendar(year, 39, 1), datetime.date.fromisocalendar(year + 1, 20, 7)
+
+
+def season_name(year: int) -> str:
+    return f"{year}/{(year + 1) % 100:02d}"
+
+
+def seasons(first: datetime.date, last: datetime.date) -> list[tuple[str, datetime.date, datetime.date]]:
+    """The seasons (name, first and last day of the window) whose window overlaps the days first to last."""
+    found = []
+    for year in range(first.year - 1, last.year + 1):
+        start, end = window(year)
+        if start <= last and end >= first:
+            found.append((season_name(year), start, end))
+    return found
+
+
+# the four seasons with data, the windows of MultiSeasonImport.SEASONS
+SEASONS = seasons(datetime.date(2022, 9, 26), datetime.date(2026, 5, 17))
 
 
 def season_of(day: datetime.date) -> str | None:
     """Name of the season window holding the day; None between the windows."""
-    for name, first, last in SEASONS:
+    for name, first, last in seasons(day, day):
         if first <= day <= last:
             return name
     return None
@@ -83,7 +98,7 @@ def apply(config_xml: Path, per_day: float, shares: dict[str, float] | None, sta
     if shares is None:
         # per season window: the split of the generated import of that season within the simulated period
         seasonal = {}
-        for name, first, last in SEASONS:
+        for name, first, last in seasons(start, end):
             low, high = max(first, start), min(last, end)
             if low > high:
                 continue

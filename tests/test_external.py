@@ -127,3 +127,25 @@ def test_failed_request_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(ex.urllib.request, "urlopen", refuse)
     with pytest.raises(pi.InputError, match="request to https://openholidaysapi.org.* failed: no network"):
         ex.fetch(tmp_path, COLOGNE, tmp_path / "external")
+
+
+def test_horizon_of_the_requests():
+    # the four seasons: as the baked files, so a run is repeatable
+    assert ex.holidays_to(None) == ex.holidays_to(datetime.date(2026, 5, 17)) == ex.HOLIDAYS_TO
+    assert ex.weather_to(datetime.date(2023, 1, 1)) == ex.WEATHER_TO
+    # beyond them: holidays a month past the last day, weather to the last day but at most to a week ago
+    assert ex.holidays_to(datetime.date(2027, 5, 23)) == datetime.date(2027, 6, 23)
+    today = datetime.date(2026, 12, 10)
+    assert ex.weather_to(datetime.date(2027, 5, 23), today) == "2026-12-03"
+    assert ex.weather_to(datetime.date(2026, 8, 1), today) == "2026-08-15"
+    assert ex.weather_to(datetime.date(2026, 6, 1), datetime.date(2026, 6, 2)) == ex.WEATHER_TO
+
+
+def test_fetch_beyond_the_four_seasons(tmp_path):
+    fetcher, calls = fake(meteo=weather(days=(datetime.date(2026, 12, 3) - datetime.date(2022, 9, 1)).days + 1))
+    ex.fetch(tmp_path, COLOGNE, tmp_path / "external", fetcher, until=datetime.date(2027, 5, 23),
+             today=datetime.date(2026, 12, 10))
+    # the summer of 2026 is now inside the horizon
+    assert "2025/26\tsummer\t2026-07-20\t2026-09-01" in rows(tmp_path / "nrw-school-holidays-2022-26.tsv")
+    assert rows(tmp_path / "cologne-weather-2022-26.csv")[-1].startswith("2026-12-03")
+    assert "end_date=2026-12-03" in calls[-1]

@@ -59,6 +59,18 @@ def test_dry_run(platform, vaccination):
     assert set(info["inputs"].values()) == {"baked into the image"}
 
 
+def test_dry_run_beyond_the_four_seasons(platform):
+    """A run longer than 190 weeks gives the generator its last day and the lineages of the later seasons."""
+    work, calls = platform
+    config = {"city": "cologne", "prediction_length": 243, "seeds": 1, "dry_run": True, "future_lineages": "H1N1"}
+    (work / "input" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+
+    assert run.main() == 0
+    assert calls[0][-4:] == ("--horizon-end", "2027-05-23", "--future-lineages", "H1N1")
+    info = json.loads((work / "output" / "run_info.json").read_text(encoding="utf-8"))
+    assert info["simulation_end"] == "2027-05-23"
+
+
 def test_dry_run_with_fetch_external(platform, monkeypatch):
     import test_external
 

@@ -104,3 +104,22 @@ def test_config_validation(tmp_path):
         read({"import_per_day": -1})
     with pytest.raises(run.ConfigError, match="sum to 100"):
         read({"import_per_day": 1, "import_shares": "BVic=50"})
+
+
+def test_season_windows_follow_the_rule():
+    assert [s[0] for s in constant_import.SEASONS] == ["2022/23", "2023/24", "2024/25", "2025/26"]
+    assert constant_import.window(2026) == (datetime.date(2026, 9, 21), datetime.date(2027, 5, 23))
+    assert constant_import.season_of(datetime.date(2026, 12, 10)) == "2026/27"
+    assert constant_import.season_of(datetime.date(2026, 7, 1)) is None
+
+
+def test_a_season_after_the_four_gives_all_to_its_strain(tmp_path):
+    """The generator gives a season after 2025/26 one strain; the constant import of its window goes to it."""
+    first, last = constant_import.window(2026)
+    days = [first + datetime.timedelta(days=i) for i in range((last - first).days + 1)]
+    path = config_xml(tmp_path, {"SARS_CoV_2": {str(START): 0},
+                                 "H3N2K_2025_26": {str(d): 0 for d in days},
+                                 "H1N1pdm09_2026_27": {str(d): 3 for d in days}})
+    info = constant_import.apply(path, 10, None, first, len(days))
+    assert info["shares_percent"] == {"2026/27": {"H1N1pdm09_2026_27": 100.0}}
+    assert info["agents"] == {"H3N2K_2025_26": 0, "H1N1pdm09_2026_27": 10 * len(days)}
