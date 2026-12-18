@@ -359,31 +359,75 @@
           "name": "infections_q10",
           "role": "quantile",
           "level": 0.1,
+          "of": "infections",
           "type": "number"
         },
         {
           "name": "infections_q90",
           "role": "quantile",
           "level": 0.9,
+          "of": "infections",
           "type": "number"
         },
         {
           "name": "symptomatic",
-          "role": "other",
+          "role": "mean",
           "type": "number",
-          "description": "New symptomatic cases, mean over the seeds; symptomatic_q10 and symptomatic_q90 follow."
+          "description": "New symptomatic cases, mean over the seeds."
+        },
+        {
+          "name": "symptomatic_q10",
+          "role": "quantile",
+          "level": 0.1,
+          "of": "symptomatic",
+          "type": "number"
+        },
+        {
+          "name": "symptomatic_q90",
+          "role": "quantile",
+          "level": 0.9,
+          "of": "symptomatic",
+          "type": "number"
         },
         {
           "name": "hospitalisations",
-          "role": "other",
+          "role": "mean",
           "type": "number",
-          "description": "New hospitalisations (seriously sick), mean over the seeds; hospitalisations_q10 and hospitalisations_q90 follow."
+          "description": "New hospitalisations (seriously sick), mean over the seeds."
+        },
+        {
+          "name": "hospitalisations_q10",
+          "role": "quantile",
+          "level": 0.1,
+          "of": "hospitalisations",
+          "type": "number"
+        },
+        {
+          "name": "hospitalisations_q90",
+          "role": "quantile",
+          "level": 0.9,
+          "of": "hospitalisations",
+          "type": "number"
         },
         {
           "name": "critical",
-          "role": "other",
+          "role": "mean",
           "type": "number",
-          "description": "New critical cases, mean over the seeds; critical_q10 and critical_q90 follow."
+          "description": "New critical cases, mean over the seeds."
+        },
+        {
+          "name": "critical_q10",
+          "role": "quantile",
+          "level": 0.1,
+          "of": "critical",
+          "type": "number"
+        },
+        {
+          "name": "critical_q90",
+          "role": "quantile",
+          "level": 0.9,
+          "of": "critical",
+          "type": "number"
         }
       ]
     },
